@@ -1,0 +1,42 @@
+"""Auto-generate documentation from code."""
+from pathlib import Path
+import inspect
+import importlib.util
+
+def generate_module_docs(module_path: Path, output_path: Path):
+    try:
+        spec = importlib.util.spec_from_file_location("module", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as e:
+        output_path.write_text(f"# Documentation for {module_path.name}\n\nError loading module: {e}", encoding="utf-8")
+        return
+    
+    lines = [
+        f"# Documentation for {module_path.name}",
+        "",
+        f"Module: {module_path}",
+        "",
+        "## Classes and Functions",
+        ""
+    ]
+    
+    for name, obj in inspect.getmembers(module):
+        if inspect.isclass(obj) or inspect.isfunction(obj):
+            doc = inspect.getdoc(obj) or "No docstring"
+            lines.append(f"### {name}")
+            lines.append("")
+            lines.append(doc)
+            lines.append("")
+    
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+
+def generate_docs_for_package(package_dir: Path, output_dir: Path):
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for py_file in package_dir.rglob("*.py"):
+        if py_file.name.startswith("_"):
+            continue
+        rel = py_file.relative_to(package_dir)
+        out_file = output_dir / (rel.stem + ".md")
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        generate_module_docs(py_file, out_file)

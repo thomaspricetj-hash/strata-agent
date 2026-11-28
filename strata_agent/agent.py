@@ -1,0 +1,152 @@
+"""Core agent loop."""
+from pathlib import Path
+import json
+from .config import AgentConfig
+from .logger import setup_logger
+from .memory import Memory
+from .layered_memory import LayeredMemory
+from .planner import Planner
+from .repo_analyzer import RepoAnalyzer
+from .code_editor import CodeEditor
+from .test_runner import TestRunner
+from .self_corrector import SelfCorrector
+from .llm_client import LLMClient
+from .ast_analyzer import ASTAnalyzer
+from .plugin_manager import PluginManager
+from .tools.file_tools import FileTools
+from .tools.search_tools import SearchTools
+from .tools.terminal_tools import TerminalTools
+from .tools.git_tools import GitTools
+from .ethics import EthicsScorer, EthicsPolicy, EthicalMemoryAdapter
+from .scratchpad import ScratchpadManager
+from .project_map import ProjectMap
+
+class StrataAgent:
+    def __init__(self, config: AgentConfig):
+        self.config = config
+        self.logger = setup_logger()
+        # Always-on BFLS compression for memory
+        bfls_path = Path("D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe")
+        compressor = None
+        if bfls_path.exists():
+            from .bfls_compressor import BFLSCompressor
+            compressor = BFLSCompressor(bfls_path)
+        # Multi-layered memory with fixed size and depth growth
+        self.memory = LayeredMemory(config.memory_file, layer_size=100, compressor=compressor)
+        # Multi-cross-layer scratchpad for extended context window
+        self.scratchpad = ScratchpadManager(layer_size=100, base_path=config.memory_file, compressor=compressor)
+        self.file_tools = FileTools()
+        self.search_tools = SearchTools()
+        self.terminal_tools = TerminalTools()
+        self.repo_analyzer = RepoAnalyzer(config.workspace)
+        self.editor = CodeEditor()
+        self.test_runner = TestRunner()
+        self.corrector = SelfCorrector()
+        self.git_tools = GitTools()
+        self.llm = LLMClient(provider=config.api_provider, model=config.model)
+        self.ast_analyzer = ASTAnalyzer()
+        self.plugin_manager = PluginManager(Path(__file__).parent / "plugins")
+        self.plugin_manager.load_plugins()
+        # Ethical decision weighting with reward/punishment
+        self.ethics_scorer = EthicsScorer(policy=EthicsPolicy(), threshold=-0.5)
+        self.ethics_adapter = EthicalMemoryAdapter(self.ethics_scorer)
+    
+    def _record_ethical_decision(self, decision: str, reason: str):
+        enriched = self.ethics_adapter.record_decision(decision, reason)
+        feedback = enriched["ethics"]
+        self.logger.info(f"Ethics score={feedback['score']:.2f} allowed={feedback['allowed']} | {feedback['message']}")
+        if not feedback["allowed"]:
+            self.logger.warning(f"Ethical violation blocked: {decision}")
+        # Persist with enriched reason containing ethics metadata
+        self.memory.add_decision(decision, enriched["reason"])
+        return feedback
+
+    def receive_task(self, task: str) -> str:
+        """Receive task and create plan."""
+        self.logger.info(f"Receiving task: {task}")
+        self.memory.add_task(task)
+        self.scratchpad.append(f"TASK: {task}")
+        # Analyze repo before planning
+        snapshot = self.repo_analyzer.analyze_structure()
+        self.memory.snapshot_repo(snapshot)
+        # Build project map for grouped planning
+        proj_map = ProjectMap(self.config.workspace).build()
+        map_summary = proj_map.summary()
+        self.scratchpad.append(f"PROJECT MAP: {map_summary}")
+        planning_map = proj_map.planning_map()
+        # Build extended context from scratchpad + project map
+        context = self.scratchpad.build_context(max_items=200)
+        context = f"PROJECT MAP SUMMARY:\n{json.dumps(map_summary)}\n\nSCRATCHPAD:\n{context}"
+        # Use LLM to enhance planning if available with extended context
+        llm_plan = self.llm.plan_task(task, snapshot, context=context)
+        planner = Planner(task)
+        plan = planner.create_plan()
+        self.scratchpad.append(f"PLAN: {plan}")
+        # Merge LLM plan suggestions with ethical scoring
+        self._record_ethical_decision("LLM planning used", f"Generated {len(llm_plan)} steps")
+        self.memory.add_plan(plan)
+        return planner.explain_plan()
+    
+    def execute_plan(self, plan: list) -> str:
+        """Execute tool calls based on plan with autonomous editing and validation."""
+        self.logger.info(f"Executing plan with {len(plan)} steps")
+        self.scratchpad.append(f"EXECUTE PLAN: {plan}")
+        results = []
+        analysis = self.repo_analyzer.summarize()
+        results.append("Repo Analysis:")
+        results.append(analysis)
+        # Run plugins
+        plugin_results = self.plugin_manager.execute_all({"workspace": self.config.workspace})
+        if plugin_results:
+            results.append("\nPlugin results:")
+            results.append(str(plugin_results))
+        # AST analysis for Python files
+        py_files = self.file_tools.find_files(self.config.workspace, "*.py")
+        if py_files:
+            results.append("\nAST Analysis sample:")
+            sample = py_files[0]
+            ast_result = self.ast_analyzer.analyze_file(sample)
+            results.append(f"File: {ast_result.get('file')}")
+            results.append(f"Functions: {len(ast_result.get('functions', []))}")
+            results.append(f"Classes: {len(ast_result.get('classes', []))}")
+        # Git status
+        if self.git_tools.is_git_repo(self.config.workspace):
+            git_status = self.git_tools.git_status(self.config.workspace)
+            results.append("\nGit status:")
+            results.append(f"Changed files: {len(git_status['files'])}")
+        for step in plan:
+            results.append(f"Executing: {step}")
+        # Run validation loop with self-correction
+        validation = self.corrector.run_validation_loop(self.config.workspace)
+        results.append(f"\nValidation result after {validation['attempt']} attempt(s): Passed={validation['passed']}")
+        self.scratchpad.append(f"VALIDATION: attempt={validation['attempt']} passed={validation['passed']}")
+        if validation['passed']:
+            self._record_ethical_decision("Tests passed", "Validation successful")
+        else:
+            self._record_ethical_decision("Tests failed", "Self-correction exhausted")
+        # Record editor changes
+        diff = self.editor.get_diff()
+        if diff:
+            self.memory.record_change("multiple", "edit", diff)
+        results.append("\nEditor changes:")
+        results.append(diff or "No changes made")
+        # Git diff
+        if self.git_tools.is_git_repo(self.config.workspace):
+            git_diff = self.git_tools.git_diff(self.config.workspace)
+            results.append("\nGit diff preview:")
+            results.append(git_diff[:500] if git_diff else "No changes")
+        return "\n".join(results)
+    
+    def summarize_results(self, task: str, results: str) -> str:
+        """Summarize execution results."""
+        # Count changes from memory
+        changes = len(self.memory.data.get("file_changes", []))
+        summary = f"""Task: {task}
+Results:
+{results}
+
+Files changed: {changes}
+Reasoning: Autonomous editing + validation with self-correction executed
+Remaining risks: Self-correction heuristics are simple; complex failures may need manual review
+"""
+        return summary

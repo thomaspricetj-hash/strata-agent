@@ -1,0 +1,7 @@
+# Core dependencies
+# Add API client libraries as needed
+# e.g., openai, anthropic
+
+# Utilities
+pathlib
+dataclasses

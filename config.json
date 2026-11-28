@@ -1,0 +1,6 @@
+{
+  "workspace": ".",
+  "api_provider": "claude",
+  "model": "claude-3-5-sonnet",
+  "memory_file": "memory.json"
+}

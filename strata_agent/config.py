@@ -1,0 +1,14 @@
+"""Configuration for the agent."""
+from dataclasses import dataclass
+from pathlib import Path
+
+@dataclass
+class AgentConfig:
+    workspace: Path
+    api_provider: str = "claude"
+    model: str = "claude-3-5-sonnet"
+    memory_file: Path = Path("memory.json")
+    
+    def __post_init__(self):
+        if isinstance(self.workspace, str):
+            self.workspace = Path(self.workspace)

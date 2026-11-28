@@ -1,0 +1,472 @@
+{
+  "master": {
+    "tasks": [
+      {
+        "task": "Test layered\n\nContext from lower layer:\nLayer 0 processed task: Test layered"
+      },
+      {
+        "task": "Layered test\n\nContext from lower layer:\nLayer 0 processed task: Layered test"
+      },
+      {
+        "task": "Layered JSON\n\nContext from lower layer:\nLayer 0 processed task: Layered JSON"
+      }
+    ],
+    "plans": [
+      {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      },
+      {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      },
+      {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      },
+      {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      },
+      {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    ],
+    "file_changes": [],
+    "repo_snapshots": [
+      {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      },
+      {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      },
+      {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    ]
+  },
+  "deltas": [
+    {
+      "op": "append",
+      "key": "tasks",
+      "value": {
+        "task": "Token reuse test\n\nContext from lower layer:\nLayer 0 processed task: Token reuse test"
+      }
+    },
+    {
+      "op": "append",
+      "key": "repo_snapshots",
+      "value": {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    },
+    {
+      "op": "append",
+      "key": "decisions",
+      "value": {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    },
+    {
+      "op": "append",
+      "key": "plans",
+      "value": {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    },
+    {
+      "op": "append",
+      "key": "tasks",
+      "value": {
+        "task": "Token reuse\n\nContext from lower layer:\nLayer 0 processed task: Token reuse"
+      }
+    },
+    {
+      "op": "append",
+      "key": "repo_snapshots",
+      "value": {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    },
+    {
+      "op": "append",
+      "key": "decisions",
+      "value": {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    },
+    {
+      "op": "append",
+      "key": "plans",
+      "value": {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    },
+    {
+      "op": "append",
+      "key": "tasks",
+      "value": {
+        "task": "Test layered token\n\nContext from lower layer:\nLayer 0 processed task: Test layered token"
+      }
+    },
+    {
+      "op": "append",
+      "key": "repo_snapshots",
+      "value": {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    },
+    {
+      "op": "append",
+      "key": "decisions",
+      "value": {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    },
+    {
+      "op": "append",
+      "key": "plans",
+      "value": {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    },
+    {
+      "op": "append",
+      "key": "tasks",
+      "value": {
+        "task": "Benchmark layered agent task\n\nContext from lower layer:\nLayer 0 processed task: Benchmark layered agent task"
+      }
+    },
+    {
+      "op": "append",
+      "key": "repo_snapshots",
+      "value": {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "benchmark.py",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    },
+    {
+      "op": "append",
+      "key": "decisions",
+      "value": {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    },
+    {
+      "op": "append",
+      "key": "plans",
+      "value": {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    },
+    {
+      "op": "append",
+      "key": "tasks",
+      "value": {
+        "task": "Benchmark layered agent task\n\nContext from lower layer:\nLayer 0 processed task: Benchmark layered agent task"
+      }
+    },
+    {
+      "op": "append",
+      "key": "repo_snapshots",
+      "value": {
+        "root": ".",
+        "directories": [
+          "claude_agent",
+          "docs",
+          "logs",
+          "tests"
+        ],
+        "files": [
+          "AGENTS.md",
+          "ARCHITECTURE.md",
+          "benchmark.py",
+          "CLAUDE.md",
+          "config.json",
+          "Makefile",
+          "memory.json",
+          "memory_layer_0.json",
+          "memory_layer_1.json",
+          "memory_layer_2.json",
+          "memory_test.json",
+          "pyproject.toml",
+          "README.md",
+          "requirements.txt",
+          "run_tests.py",
+          "setup.py"
+        ],
+        "has_package_json": false,
+        "has_pyproject": true,
+        "has_requirements": true,
+        "has_git": false
+      }
+    },
+    {
+      "op": "append",
+      "key": "decisions",
+      "value": {
+        "decision": "LLM planning used",
+        "reason": "Generated 5 steps"
+      }
+    },
+    {
+      "op": "append",
+      "key": "plans",
+      "value": {
+        "plan": [
+          "Analyze repository structure",
+          "Identify files likely to be affected",
+          "Build implementation plan",
+          "Make minimal edits",
+          "Run validation",
+          "Summarize results"
+        ]
+      }
+    }
+  ]
+}

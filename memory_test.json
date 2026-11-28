@@ -1,0 +1,12 @@
+{
+  "tasks": [],
+  "plans": [],
+  "decisions": [
+    {
+      "decision": "Tests failed",
+      "reason": "Self-correction exhausted"
+    }
+  ],
+  "file_changes": [],
+  "repo_snapshots": []
+}
