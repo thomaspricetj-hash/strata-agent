@@ -2,6 +2,9 @@
 
 Python-based coding agent with Strata-like behavior.
 
+## Overview
+Strata is a layered, fixed-size, depth-growing coding agent with sliding-window relay, cross-connect links, master-delta memory, always-on BFLS compression, token reuse, multi-cross-layer scratchpad, project mapping, multi-layered index, ethical scoring, North Star guidance, tag-based safe edits, compressed code cache, and multi-layered step archive for audit and bug review.
+
 ## Features
 - CLI interface
 - GPT/Strata-compatible APIs
@@ -197,6 +200,12 @@ Overall mixed workload: ~26× effective context window increase with always-on B
 - `NorthStar` and `NorthStarTracker` keep agent aligned to a fixed goal and principles
 - Decisions are scored for alignment; history provides avg alignment and on-track rate
 - Prevents drift during long-running multi-step tasks
+
+### Step Archive
+- `StepArchive` keeps compressed hard copies of each planning/execution step with BFLS
+- Multi-layered fixed-size archive growing in depth with sliding-window index
+- Tag-based search via MultiLayeredIndex for fast review
+- Enables later bug review, audit and replay of project history
 
 ## Next Steps
 - Wire real LLM API keys

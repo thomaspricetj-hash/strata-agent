@@ -22,6 +22,7 @@ from .scratchpad import ScratchpadManager
 from .project_map import ProjectMap
 from .review_memory import ReviewMemory
 from .north_star import NorthStar, NorthStarTracker
+from .step_archive import StepArchive
 
 class StrataAgent:
     def __init__(self, config: AgentConfig):
@@ -46,6 +47,8 @@ class StrataAgent:
             metrics={"test_pass_rate": 0.0, "change_size": 0}
         )
         self.north_star_tracker = NorthStarTracker(ns)
+        # Compressed hard copy archive of steps for later bug review
+        self.step_archive = StepArchive(config.memory_file.with_suffix('.steps.archive'), Path("D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe"))
         self.file_tools = FileTools()
         self.search_tools = SearchTools()
         self.terminal_tools = TerminalTools()
@@ -98,6 +101,16 @@ class StrataAgent:
         # North Star check
         ns_eval = self.north_star_tracker.log_decision(f"Plan for task: {task}", context=f"steps={len(plan)}")
         self.logger.info(f"North Star alignment={ns_eval['score']:.2f} on_track={ns_eval['on_track']}")
+        # Archive step for later bug review
+        step_data = {
+            "task": task,
+            "plan": plan,
+            "llm_plan": llm_plan,
+            "north_star_eval": ns_eval,
+            "snapshot": snapshot
+        }
+        tags = ["plan", "task", f"steps_{len(plan)}"] + [p.lower().replace(' ', '_') for p in ["Safety first", "Test before write", "Minimal changes", "Clear documentation"]]
+        self.step_archive.save_step(f"plan_{len(self.step_archive.list_steps())}", step_data, tags=tags)
         self.memory.add_plan(plan)
         return planner.explain_plan()
     
