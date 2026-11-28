@@ -2,16 +2,46 @@
 from pathlib import Path
 from collections import deque
 from typing import List, Dict, Any
+from concurrent.futures import ThreadPoolExecutor
 from .config import AgentConfig
 from .agent import StrataAgent
 from .layered_token_cache import LayeredTokenCache
+from .index import MultiLayeredIndex
 
 class LayeredAgent:
-    def __init__(self, base_config: AgentConfig, num_layers: int = 3, window_size: int = 5):
+    _layer_estimate_cache = {}
+
+    def __init__(self, base_config: AgentConfig, num_layers: int = 3, window_size: int = 5, sub_agent_layers: int = 1, sub_agent_model: str | None = None, sub_agent_parallel: bool = True, token_cache_file: Path | None = None):
+        # Auto-grow layers based on file size and memory restraints if num_layers <= 0
+        if num_layers <= 0:
+            num_layers = self._estimate_layers(base_config.workspace)
+        # Hard safety cap to prevent system overload
+        MAX_LAYERS = 8
+        if num_layers > MAX_LAYERS:
+            num_layers = MAX_LAYERS
+        if num_layers < 1:
+            num_layers = 1
         self.num_layers = num_layers
         self.window_size = window_size
+        self.sub_agent_layers = max(0, sub_agent_layers)
+        self.sub_agent_model = sub_agent_model
+        self.sub_agent_parallel = sub_agent_parallel
+        self.token_cache_file = token_cache_file
         self.layers: List[StrataAgent] = []
         self.token_cache = LayeredTokenCache(layer_size=window_size)
+        self.index = MultiLayeredIndex(layer_size=window_size)
+        # Auto-load token cache if file exists
+        if self.token_cache_file and Path(self.token_cache_file).exists():
+            try:
+                # Try BFLS compressor if available
+                bfls_path = Path("D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe")
+                compressor = None
+                if bfls_path.exists():
+                    from .bfls_compressor import BFLSCompressor
+                    compressor = BFLSCompressor(bfls_path)
+                self.token_cache.load_from_file(self.token_cache_file, compressor)
+            except Exception:
+                pass
         
         for i in range(num_layers):
             # Each layer gets its own memory file
@@ -44,39 +74,244 @@ class LayeredAgent:
                     texts.append(txt)
             return "\n".join(texts)
         return ""
+
+    def get_relevant_context(self, query: str, max_items: int = 5) -> str:
+        """Retrieve relevant past plans/decisions via index for faster relevance-based context."""
+        try:
+            results = self.index.search(query, max_results=max_items * 2)
+            texts = []
+            for r in results:
+                txt = r.get('text') or r.get('doc')
+                if txt:
+                    texts.append(txt)
+            # Deduplicate while preserving order
+            seen = set()
+            uniq = []
+            for t in texts:
+                if t not in seen:
+                    seen.add(t)
+                    uniq.append(t)
+            return "\n".join(uniq[:max_items])
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _is_simple_work(task: str) -> bool:
+        """Heuristic gate for cheap/simple work suitable for sub-agents."""
+        t = task.lower()
+        keywords = ['lint', 'format', 'validate', 'summarize', 'check', 'review', 'test', 'verify']
+        return any(k in t for k in keywords)
+
+    @staticmethod
+    def _choose_cheaper_model(parent_model: str) -> str:
+        """Auto-select a cheaper model for sub-agents if possible."""
+        m = parent_model.lower()
+        # Simple heuristic mappings
+        if 'claude-3-5' in m or 'claude-3.5' in m or 'sonnet' in m:
+            return 'claude-3-haiku'  # cheaper Claude
+        if 'gpt-4' in m:
+            return 'gpt-3.5-turbo'
+        if 'gpt-4o' in m:
+            return 'gpt-4o-mini'
+        # Fallback to parent model
+        return parent_model
+
+    @staticmethod
+    def _estimate_layers(workspace) -> int:
+        """Estimate optimal number of layers based on file size and memory restraints with safety guards."""
+        # Cache results to avoid repeated workspace walks
+        key = str(Path(workspace).resolve())
+        cache = LayeredAgent._layer_estimate_cache
+        if key in cache:
+            return cache[key]
+        workspace = Path(workspace)
+        # Estimate available memory
+        try:
+            import psutil
+            avail_bytes = psutil.virtual_memory().available
+        except Exception:
+            avail_bytes = 256 * 1024 * 1024
+
+        # Safety guard: minimum RAM threshold
+        MIN_RAM = 256 * 1024 * 1024  # 256 MB
+        if avail_bytes < MIN_RAM:
+            # Too little memory, stay minimal
+            cache[key] = 2
+            return 2
+
+        # Quick file size / count estimate with cap to avoid long walks
+        file_count = 0
+        total_bytes = 0
+        try:
+            for p in workspace.rglob('*'):
+                if p.is_file():
+                    file_count += 1
+                    if file_count <= 2000:
+                        try:
+                            total_bytes += p.stat().st_size
+                        except Exception:
+                            pass
+                    if file_count > 10000:
+                        break
+        except Exception:
+            pass
+
+        # Heuristics
+        mem_gb = max(0.1, avail_bytes / (1024**3))
+        mem_factor = max(1, int(mem_gb * 0.5))
+        size_mb = total_bytes / (1024 * 1024)
+        size_factor = 1 + min(5, file_count // 500) + min(5, int(size_mb / 50))
+
+        # Initial estimate bounded
+        num = max(2, min(8, mem_factor + size_factor))
+
+        # Memory budget protection: assume ~50 MB per layer for agent + memory
+        MEM_PER_LAYER = 50 * 1024 * 1024
+        max_by_memory = max(2, int((avail_bytes * 0.2) // MEM_PER_LAYER))  # use max 20% RAM
+        num = min(num, max_by_memory)
+
+        # Hard safety caps
+        num = max(2, min(8, num))
+        cache[key] = num
+        return num
     
     def process_task(self, task: str) -> Dict[str, Any]:
-        """Process task through layered agents bottom-up."""
+        """Process task through layered agents bottom-up with optional hierarchical sub-agents."""
         results = {}
         # Bottom layer processes first
         bottom_agent = self.layers[0]
         bottom_plan = bottom_agent.receive_task(task)
         results["layer_0_plan"] = bottom_plan
+        # Index plan for fast retrieval
+        try:
+            import hashlib
+            doc_id = hashlib.sha256(bottom_plan.encode()).hexdigest()[:8]
+            self.index.index_document(doc_id, bottom_plan, {"type": "plan", "layer": 0})
+        except Exception:
+            pass
         
         # Relay summary up
         summary = f"Layer 0 processed task: {task[:100]}"
         self.relay_up(0, summary)
         
+        # Collect sub-agent jobs for parallel execution
+        sub_jobs = []
         # Middle and top layers process with context from below
         for i in range(1, self.num_layers):
-            context = self.relay_down(i)
+            window_context = self.relay_down(i)
+            # Augment with index-based relevant context for speed and relevance
+            # Enable index augmentation automatically when it will be beneficial
+            relevant_context = ""
+            try:
+                total_docs = self.index.stats().get('total_docs', 0)
+                # Automatic threshold: enable index when it has more docs than window can cover
+                # and at least a small base to amortize search cost
+                auto_threshold = max(10, self.window_size * self.num_layers)
+                if total_docs > auto_threshold:
+                    relevant_context = self.get_relevant_context(task, max_items=3)
+            except Exception:
+                relevant_context = ""
+            combined_context = window_context
+            if relevant_context:
+                combined_context = combined_context + "\n\nRelevant past context:\n" + relevant_context
             agent = self.layers[i]
-            # Create enriched task with context
-            enriched_task = f"{task}\n\nContext from lower layer:\n{context}"
+            enriched_task = f"{task}\n\nContext from lower layer:\n{combined_context}"
             plan = agent.receive_task(enriched_task)
             results[f"layer_{i}_plan"] = plan
-            # Relay up
+            # Index plan for fast retrieval
+            try:
+                import hashlib
+                doc_id = hashlib.sha256(plan.encode()).hexdigest()[:8]
+                self.index.index_document(doc_id, plan, {"type": "plan", "layer": i})
+            except Exception:
+                pass
             layer_summary = f"Layer {i} processed with context"
             self.relay_up(i, layer_summary)
+
+            # Heuristic gate + hierarchical sub-agent for simple work
+            if self.sub_agent_layers > 0 and self._is_simple_work(enriched_task):
+                sub_window = max(1, self.window_size // 2)
+                # Auto-select cheaper model if not explicitly set
+                if self.sub_agent_model:
+                    sub_model = self.sub_agent_model
+                else:
+                    sub_model = self._choose_cheaper_model(self.layers[0].config.model)
+                sub_config = AgentConfig(
+                    workspace=self.layers[0].config.workspace,
+                    api_provider=self.layers[0].config.api_provider,
+                    model=sub_model,
+                    memory_file=Path(f"memory_layer_{i}_sub.json")
+                )
+                sub_task = f"Sub-task for layer {i}: {enriched_task}"
+                # Prepare job closure capturing task
+                def make_sub_job(idx, cfg, layers, win, task_str):
+                    def job():
+                        try:
+                            sub_agent = LayeredAgent(
+                                cfg,
+                                num_layers=layers,
+                                window_size=win,
+                                sub_agent_layers=0,
+                                sub_agent_model=self.sub_agent_model,
+                                sub_agent_parallel=self.sub_agent_parallel
+                            )
+                            return idx, sub_agent.process_task(task_str)
+                        except Exception as e:
+                            return idx, {"error": str(e)}
+                    return job
+                sub_jobs.append(make_sub_job(i, sub_config, self.sub_agent_layers, sub_window, sub_task))
+
+        # Execute sub-agents in parallel if enabled
+        if sub_jobs and self.sub_agent_parallel:
+            with ThreadPoolExecutor(max_workers=min(len(sub_jobs), 4)) as ex:
+                futures = [ex.submit(job) for job in sub_jobs]
+                for fut in futures:
+                    idx, sub_result = fut.result()
+                    if "error" in sub_result:
+                        results[f"layer_{idx}_sub_agent_error"] = sub_result["error"]
+                    else:
+                        results[f"layer_{idx}_sub_agent"] = {
+                            "num_layers": sub_result["num_layers"],
+                            "window_size": sub_result["window_size"],
+                            "summary": f"Sub-agent processed layer {idx} simple work"
+                        }
+                        self.relay_up(idx, f"Sub-agent for layer {idx} completed")
+        else:
+            # Fallback sequential
+            for job in sub_jobs:
+                idx, sub_result = job()
+                if "error" in sub_result:
+                    results[f"layer_{idx}_sub_agent_error"] = sub_result["error"]
+                else:
+                    results[f"layer_{idx}_sub_agent"] = {
+                        "num_layers": sub_result["num_layers"],
+                        "window_size": sub_result["window_size"],
+                        "summary": f"Sub-agent processed layer {idx} simple work"
+                    }
+                    self.relay_up(idx, f"Sub-agent for layer {idx} completed")
         
         return {
             "num_layers": self.num_layers,
             "window_size": self.window_size,
+            "sub_agent_layers": self.sub_agent_layers,
             "results": results,
             "windows": [list(w) for w in self.windows],
             "token_cache_stats": self.token_cache.stats()
         }
     
+    def __del__(self):
+        # Auto-save token cache on shutdown with BFLS if file configured
+        if getattr(self, 'token_cache_file', None):
+            try:
+                bfls_path = Path("D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe")
+                compressor = None
+                if bfls_path.exists():
+                    from .bfls_compressor import BFLSCompressor
+                    compressor = BFLSCompressor(bfls_path)
+                self.token_cache.save_to_file(self.token_cache_file, compressor)
+            except Exception:
+                pass
+
     def get_layer_status(self) -> List[Dict[str, Any]]:
         status = []
         for i, agent in enumerate(self.layers):

@@ -33,3 +33,10 @@ Safely modify codebases while maintaining correctness.
 - Ask questions only when blocked
 - Use tools aggressively
 - Verify assumptions from codebase rather than guessing
+- Scale agent depth/layers based on file size and memory restraints; prefer growth with data size and available RAM
+- Enforce safety caps on agent growth: minimum RAM threshold, max layers, memory-budget per layer to avoid system overload
+- Enable hierarchical sub-agents per layer for simple work with independent layers and sliding windows
+- Auto-gate sub-agents with heuristic keywords and parallel fan-out; auto-select cheaper models when not specified
+- Use index-augmented context with automatic threshold for relevance-based retrieval
+- Compress token cache hashes and values; use zlib in-memory and BFLS for persistent storage with auto-save/load
+- Cache layer estimates per workspace to avoid repeated walks; use heuristic compression for token cache: raw for <128 bytes, zlib only when beneficial

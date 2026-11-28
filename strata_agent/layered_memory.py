@@ -13,6 +13,16 @@ def _hash_item(item: Any) -> str:
 class LayeredMemory:
     def __init__(self, base_path: Path, layer_size: int = 50, compressor=None):
         self.base_path = Path(base_path)
+        # Adaptive layer size based on memory restraints if default used
+        if layer_size == 50:
+            try:
+                import psutil
+                avail = psutil.virtual_memory().available
+                # Heuristic: ~2KB per entry, target ~0.5% of RAM for layer window
+                est_size = max(10, min(500, int(avail * 0.005 / 2048)))
+                layer_size = est_size if est_size > 0 else 50
+            except Exception:
+                layer_size = 50
         self.layer_size = layer_size
         self.compressor = compressor
         self.layers: List[Memory] = []

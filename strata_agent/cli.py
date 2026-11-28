@@ -11,8 +11,11 @@ def main():
     parser.add_argument("--json", action="store_true", help="Output JSON")
     parser.add_argument("--memory-file", default="memory.json", help="Memory file path")
     parser.add_argument("--config", default=None, help="Config JSON file path")
-    parser.add_argument("--layers", type=int, default=1, help="Number of layers for layered agent")
+    parser.add_argument("--layers", type=int, default=1, help="Number of layers for layered agent. 0 = auto-estimate")
     parser.add_argument("--window", type=int, default=5, help="Sliding window size between layers")
+    parser.add_argument("--sub-layers", type=int, default=1, help="Sub-agent layers for simple work. 0 = disabled")
+    parser.add_argument("--sub-model", type=str, default=None, help="Model for sub-agents. Auto-select cheaper if not set")
+    parser.add_argument("--token-cache", type=str, default=None, help="Path to token cache file for persistence")
     args = parser.parse_args()
     
     if args.config:
@@ -23,7 +26,14 @@ def main():
     
     if args.layers > 1:
         from .layered_agent import LayeredAgent
-        agent = LayeredAgent(config, num_layers=args.layers, window_size=args.window)
+        agent = LayeredAgent(
+            config,
+            num_layers=args.layers,
+            window_size=args.window,
+            sub_agent_layers=args.sub_layers,
+            sub_agent_model=args.sub_model,
+            token_cache_file=Path(args.token_cache) if args.token_cache else None
+        )
         print("Receiving task via layered agent...")
         result = agent.process_task(args.task)
         if args.json:

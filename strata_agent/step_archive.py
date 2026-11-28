@@ -1,49 +1,63 @@
-"""Compressed multi-layered archive of steps with sliding window index."""
+"""Compressed multi-layered archive of steps with tokenized tags and ideas."""
 from pathlib import Path
 from typing import Dict, Any, List
 import json
 from collections import deque
-from .bfls_compressor import BFLSCompressor
 from .layered_memory import LayeredMemory
 from .index import MultiLayeredIndex
+from .layered_token_cache import LayeredTokenCache
 
 class StepArchive:
     def __init__(self, archive_path: Path, bfls_exe_path: Path, layer_size: int = 50):
         self.base_path = Path(archive_path)
         self.base_path.parent.mkdir(parents=True, exist_ok=True)
-        self.compressor = BFLSCompressor(bfls_exe_path) if bfls_exe_path.exists() else None
-        # Multi-layered memory for steps, BFLS compressed
-        self.memory = LayeredMemory(self.base_path.with_suffix('.steps.json'), layer_size=layer_size, compressor=self.compressor)
-        # Multi-layered index for fast tag-based search
+        self.memory = LayeredMemory(self.base_path.with_suffix('.steps.json'), layer_size=layer_size, compressor=None)
         self.index = MultiLayeredIndex(layer_size=layer_size)
+        self.token_cache = LayeredTokenCache(layer_size=layer_size)
         self._window = deque(maxlen=layer_size)
-        # Rehydrate index from existing memory
-        for task in self.memory.get_all_tasks():
-            # tasks stored as dicts
-            if isinstance(task, dict) and 'task' in task:
-                sid = task.get('id')
-                if sid:
-                    self.index.index_document(sid, json.dumps(task), {"type": "step"})
-                    self._window.append(sid)
+        self._clusters = {}  # tag -> [step_ids]
+    
+    def _tokenize(self, text: str) -> str:
+        return self.token_cache.store(text)
     
     def save_step(self, step_id: str, step_data: Dict[str, Any], tags: List[str] = None) -> Path:
         tags = tags or []
-        payload = {"id": step_id, "data": step_data, "tags": tags}
-        payload_str = json.dumps(payload)
-        # Store in layered memory as string task
-        self.memory.add_task(payload_str)
+        # Tokenize tags
+        tokenized_tags = [self._tokenize(t) for t in tags]
+        # Chunk data for better compression and parallel decode
+        data_json = json.dumps(step_data)
+        chunk_size = 1024
+        data_chunks = [data_json[i:i+chunk_size] for i in range(0, len(data_json), chunk_size)]
+        data_tokens = [self._tokenize(c) for c in data_chunks]
+        payload = {
+            "id": step_id,
+            "data_tokens": data_tokens,
+            "tags_tokens": tokenized_tags,
+            "tags_raw": tags
+        }
+        # Store payload as string in layered memory
+        self.memory.add_task(json.dumps(payload))
         # Index for fast review
         self.index.index_document(step_id, json.dumps(payload), {"type": "step", "tags": tags})
         self._window.append(step_id)
+        # Cluster by tags
+        for t in tags:
+            self._clusters.setdefault(t, []).append(step_id)
         return Path(f"step_{step_id}")
     
     def load_step(self, step_id: str) -> Dict[str, Any]:
-        # Search layered memory
         for task_str in self.memory.get_all_tasks():
             try:
-                task = json.loads(task_str) if isinstance(task_str, str) else task_str
-                if isinstance(task, dict) and task.get('id') == step_id:
-                    return task.get('data', {})
+                payload = json.loads(task_str) if isinstance(task_str, str) else task_str
+                if isinstance(payload, dict) and payload.get('id') == step_id:
+                    data_tokens = payload.get('data_tokens', [])
+                    chunks = []
+                    for t in data_tokens:
+                        chunk = self.token_cache.retrieve(t)
+                        if chunk:
+                            chunks.append(chunk)
+                    data_json = ''.join(chunks)
+                    return json.loads(data_json)
             except Exception:
                 continue
         return {}
@@ -52,23 +66,25 @@ class StepArchive:
         steps = []
         for task_str in self.memory.get_all_tasks():
             try:
-                task = json.loads(task_str) if isinstance(task_str, str) else task_str
-                if isinstance(task, dict):
-                    steps.append(task)
+                payload = json.loads(task_str) if isinstance(task_str, str) else task_str
+                if isinstance(payload, dict):
+                    steps.append(payload)
             except Exception:
                 pass
         return steps
     
     def search_steps(self, query: str) -> List[Dict[str, Any]]:
+        # Tokenize query for index search
+        q_token = self._tokenize(query)
         indexed = self.index.search(query, max_results=200)
         results = []
         for doc in indexed:
             sid = doc.get("id")
             for task_str in self.memory.get_all_tasks():
                 try:
-                    task = json.loads(task_str) if isinstance(task_str, str) else task_str
-                    if isinstance(task, dict) and task.get('id') == sid:
-                        results.append(task)
+                    payload = json.loads(task_str) if isinstance(task_str, str) else task_str
+                    if isinstance(payload, dict) and payload.get('id') == sid:
+                        results.append(payload)
                         break
                 except Exception:
                     pass
@@ -76,9 +92,11 @@ class StepArchive:
             q = query.lower()
             for task_str in self.memory.get_all_tasks():
                 try:
-                    task = json.loads(task_str) if isinstance(task_str, str) else task_str
-                    if isinstance(task, dict) and q in json.dumps(task).lower():
-                        results.append(task)
+                    payload = json.loads(task_str) if isinstance(task_str, str) else task_str
+                    if isinstance(payload, dict):
+                        # Check tags raw
+                        if any(q in t.lower() for t in payload.get('tags_raw', [])):
+                            results.append(payload)
                 except Exception:
                     pass
         return results
@@ -88,9 +106,9 @@ class StepArchive:
         recent = []
         for task_str in self.memory.get_all_tasks():
             try:
-                task = json.loads(task_str) if isinstance(task_str, str) else task_str
-                if isinstance(task, dict) and task.get('id') in recent_ids:
-                    recent.append(task)
+                payload = json.loads(task_str) if isinstance(task_str, str) else task_str
+                if isinstance(payload, dict) and payload.get('id') in recent_ids:
+                    recent.append(payload)
             except Exception:
                 pass
         return recent[-n:]
