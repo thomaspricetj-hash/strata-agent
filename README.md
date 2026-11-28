@@ -209,5 +209,4 @@ Overall mixed workload: ~26× effective context window increase with always-on B
 
 ## Next Steps
 - Wire real LLM API keys
-- Add full git diff production
-- Expand self-correction heuristics with AST analysis
+
