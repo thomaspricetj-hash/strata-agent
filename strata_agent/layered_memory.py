@@ -3,11 +3,9 @@ from pathlib import Path
 from collections import deque
 from typing import List, Dict, Any
 import hashlib
-from functools import lru_cache
 from .memory import Memory
 from .index import MultiLayeredIndex
 
-@lru_cache(maxsize=8192)
 def _hash_item(item: Any) -> str:
     s = str(item)
     return hashlib.sha256(s.encode()).hexdigest()[:16]
