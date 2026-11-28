@@ -187,6 +187,16 @@ Overall mixed workload: ~26× effective context window increase with always-on B
 - `ReviewMemory`: multi-layered, BFLS-compressed sliding-window working memory for pre-write code review
 - `TagManager`: tag-based error marking with exact line/col edits, prevents accidental file damage
 - Self-corrector now tags failures and applies exact edits via tags
+- AST-based self-correction heuristics for undefined names and import errors
+
+### Project Navigation
+- `ProjectMap.project_tree()` visual tree with depth limit for fast orientation
+- Project tree included in planning map for grouped, impact-aware planning
+
+### North Star Guidance
+- `NorthStar` and `NorthStarTracker` keep agent aligned to a fixed goal and principles
+- Decisions are scored for alignment; history provides avg alignment and on-track rate
+- Prevents drift during long-running multi-step tasks
 
 ## Next Steps
 - Wire real LLM API keys

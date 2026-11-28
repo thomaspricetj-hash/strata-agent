@@ -20,13 +20,51 @@ class SelfCorrector:
         self.tag_manager = TagManager()
     
     def correct(self, workspace: Path, failures: List[str]) -> bool:
-        """Attempt simple self-correction based on failures with tagging."""
+        """Attempt self-correction with AST heuristics and tagging."""
         corrected = False
+        import ast
+        
+        class NameCollector(ast.NodeVisitor):
+            def __init__(self):
+                self.defined = set()
+                self.used = []
+            def visit_FunctionDef(self, node):
+                self.defined.add(node.name)
+                self.generic_visit(node)
+            def visit_ClassDef(self, node):
+                self.defined.add(node.name)
+                self.generic_visit(node)
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Load):
+                    self.used.append((node.id, node.lineno, node.col_offset))
+                self.generic_visit(node)
+        
         for failure in failures:
-            # Very simple heuristic: tag files mentioned in failure
             for py_file in Path(workspace).rglob("*.py"):
                 try:
-                    # Tag import errors
+                    analysis = self.ast_analyzer.analyze_file(py_file)
+                    if "error" in analysis:
+                        continue
+                    # AST-based heuristics
+                    source = Path(py_file).read_text(encoding='utf-8')
+                    tree = ast.parse(source)
+                    collector = NameCollector()
+                    collector.visit(tree)
+                    # Detect undefined names
+                    for name, lineno, col in collector.used:
+                        if name in ['self', 'True', 'False', 'None']:
+                            continue
+                        if name not in collector.defined:
+                            # Heuristic: maybe missing import
+                            tag_id = self.tag_manager.add_tag(
+                                str(py_file), line=lineno, col=col,
+                                message=f"Undefined name '{name}'",
+                                severity="error",
+                                suggested_fix=f"# TODO: define or import {name}"
+                            )
+                            if self.tag_manager.apply_exact_edit(str(py_file), tag_id, f"# TODO: define or import {name}"):
+                                corrected = True
+                    # Tag import errors from failures
                     if "ModuleNotFoundError" in failure or "ImportError" in failure:
                         tag_id = self.tag_manager.add_tag(
                             str(py_file), line=1, col=0,
@@ -34,10 +72,8 @@ class SelfCorrector:
                             severity="error",
                             suggested_fix="# TODO: fix import"
                         )
-                        # Apply exact edit if suggested fix exists
                         if self.tag_manager.apply_exact_edit(str(py_file), tag_id, "# TODO: fix import"):
                             corrected = True
-                    # Tag generic errors
                     if "ERROR" in failure.upper():
                         self.tag_manager.add_tag(
                             str(py_file), line=1, col=0,

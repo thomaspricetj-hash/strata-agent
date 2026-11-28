@@ -146,8 +146,30 @@ class ProjectMap:
             "summary": self.summary(),
             "modules": dict(self.modules),
             "groups": {k: [str(p) for p in v[:20]] for k, v in self.groups.items()},
-            "dependency_subgraph": dep_graph
+            "dependency_subgraph": dep_graph,
+            "project_tree": self.project_tree()
         }
+
+    def project_tree(self, max_depth: int = 4) -> str:
+        """Return a visual project tree for quick orientation."""
+        lines = []
+        def walk(current: Path, prefix: str, depth: int):
+            if depth > max_depth:
+                return
+            try:
+                items = sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+            except PermissionError:
+                return
+            for i, item in enumerate(items):
+                is_last = i == len(items) - 1
+                connector = "└── " if is_last else "├── "
+                lines.append(f"{prefix}{connector}{item.name}{'/' if item.is_dir() else ''}")
+                if item.is_dir():
+                    new_prefix = prefix + ("    " if is_last else "│   ")
+                    walk(item, new_prefix, depth + 1)
+        lines.append(f"{self.workspace.name}/")
+        walk(self.workspace, "", 0)
+        return "\n".join(lines)
 
     def to_json(self) -> str:
         return json.dumps(self.summary(), indent=2)

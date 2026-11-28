@@ -21,6 +21,7 @@ from .ethics import EthicsScorer, EthicsPolicy, EthicalMemoryAdapter
 from .scratchpad import ScratchpadManager
 from .project_map import ProjectMap
 from .review_memory import ReviewMemory
+from .north_star import NorthStar, NorthStarTracker
 
 class StrataAgent:
     def __init__(self, config: AgentConfig):
@@ -38,6 +39,13 @@ class StrataAgent:
         self.scratchpad = ScratchpadManager(layer_size=100, base_path=config.memory_file, compressor=compressor)
         # Working memory for pre-write code review, layered + compressed
         self.review_memory = ReviewMemory(config.memory_file, compressor=compressor, layer_size=50)
+        # North Star guidance to keep agent on track
+        ns = NorthStar(
+            goal="Deliver safe, correct code changes with minimal risk",
+            principles=["Safety first", "Test before write", "Minimal changes", "Clear documentation"],
+            metrics={"test_pass_rate": 0.0, "change_size": 0}
+        )
+        self.north_star_tracker = NorthStarTracker(ns)
         self.file_tools = FileTools()
         self.search_tools = SearchTools()
         self.terminal_tools = TerminalTools()
@@ -87,6 +95,9 @@ class StrataAgent:
         self.scratchpad.append(f"PLAN: {plan}")
         # Merge LLM plan suggestions with ethical scoring
         self._record_ethical_decision("LLM planning used", f"Generated {len(llm_plan)} steps")
+        # North Star check
+        ns_eval = self.north_star_tracker.log_decision(f"Plan for task: {task}", context=f"steps={len(plan)}")
+        self.logger.info(f"North Star alignment={ns_eval['score']:.2f} on_track={ns_eval['on_track']}")
         self.memory.add_plan(plan)
         return planner.explain_plan()
     
@@ -143,11 +154,16 @@ class StrataAgent:
             self.memory.record_change("multiple", "edit", diff)
         results.append("\nEditor changes:")
         results.append(diff or "No changes made")
-        # Git diff
+        # Git diff full production
         if self.git_tools.is_git_repo(self.config.workspace):
-            git_diff = self.git_tools.git_diff(self.config.workspace)
-            results.append("\nGit diff preview:")
-            results.append(git_diff[:500] if git_diff else "No changes")
+            git_full = self.git_tools.git_diff_full(self.config.workspace)
+            results.append("\nGit diff full production:")
+            results.append(f"Unstaged files:\n{git_full['unstaged_names'] or 'None'}")
+            results.append(f"Staged files:\n{git_full['staged_names'] or 'None'}")
+            unstaged_preview = git_full['unstaged_diff'][:800] if git_full['unstaged_diff'] else "No unstaged changes"
+            staged_preview = git_full['staged_diff'][:800] if git_full['staged_diff'] else "No staged changes"
+            results.append(f"\nUnstaged diff preview:\n{unstaged_preview}")
+            results.append(f"\nStaged diff preview:\n{staged_preview}")
         return "\n".join(results)
     
     def summarize_results(self, task: str, results: str) -> str:
