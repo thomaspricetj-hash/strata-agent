@@ -1,7 +1,13 @@
 """Test execution."""
 from pathlib import Path
 from typing import Dict, List
-from .tools.terminal_tools import TerminalTools
+import re
+try:
+    from .tools.terminal_tools import TerminalTools
+except ImportError:
+    from strata_agent.tools.terminal_tools import TerminalTools
+
+_FAILURE_RE = re.compile(r'FAIL|ERROR', re.IGNORECASE)
 
 class TestRunner:
     def __init__(self):
@@ -34,6 +40,6 @@ class TestRunner:
         output = test_result.get("stdout", "") + test_result.get("stderr", "")
         # Simple heuristic: lines containing FAIL or ERROR
         for line in output.splitlines():
-            if "FAIL" in line.upper() or "ERROR" in line.upper():
+            if _FAILURE_RE.search(line):
                 failures.append(line.strip())
         return failures

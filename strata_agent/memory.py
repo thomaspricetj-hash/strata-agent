@@ -1,8 +1,15 @@
 """Project memory system with master-delta."""
-import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 import copy
+try:
+    import orjson as _json
+    _json_dumps = lambda o: _json.dumps(o)
+    _json_loads = lambda s: _json.loads(s)
+except ImportError:
+    import json as _json
+    _json_dumps = lambda o: _json.dumps(o)
+    _json_loads = lambda s: _json.loads(s)
 
 class Memory:
     def __init__(self, memory_file: Path, compressor: Optional[Any] = None):
@@ -20,12 +27,12 @@ class Memory:
         if bfls_path.exists() and self.compressor:
             tmp = self.memory_file.with_suffix(".json.tmp")
             if self.compressor.decompress(bfls_path, tmp):
-                raw = json.loads(tmp.read_text())
+                raw = _json_loads(tmp.read_text())
                 tmp.unlink(missing_ok=True)
             else:
                 raw = {}
         elif self.memory_file.exists():
-            raw = json.loads(self.memory_file.read_text())
+            raw = _json_loads(self.memory_file.read_text())
         else:
             return
         if "master" in raw and "deltas" in raw:
@@ -60,7 +67,8 @@ class Memory:
     
     def save(self):
         payload = {"master": self._master, "deltas": self._deltas}
-        json_str = json.dumps(payload)
+        json_bytes = _json_dumps(payload)
+        json_str = json_bytes.decode() if isinstance(json_bytes, bytes) else json_bytes
         if self.compressor:
             # Save compressed .bfls, keep .json as backup
             bfls_path = self.memory_file.with_suffix(".json.bfls")

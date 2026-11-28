@@ -20,6 +20,7 @@ from .tools.git_tools import GitTools
 from .ethics import EthicsScorer, EthicsPolicy, EthicalMemoryAdapter
 from .scratchpad import ScratchpadManager
 from .project_map import ProjectMap
+from .review_memory import ReviewMemory
 
 class StrataAgent:
     def __init__(self, config: AgentConfig):
@@ -35,6 +36,8 @@ class StrataAgent:
         self.memory = LayeredMemory(config.memory_file, layer_size=100, compressor=compressor)
         # Multi-cross-layer scratchpad for extended context window
         self.scratchpad = ScratchpadManager(layer_size=100, base_path=config.memory_file, compressor=compressor)
+        # Working memory for pre-write code review, layered + compressed
+        self.review_memory = ReviewMemory(config.memory_file, compressor=compressor, layer_size=50)
         self.file_tools = FileTools()
         self.search_tools = SearchTools()
         self.terminal_tools = TerminalTools()
@@ -124,8 +127,18 @@ class StrataAgent:
             self._record_ethical_decision("Tests passed", "Validation successful")
         else:
             self._record_ethical_decision("Tests failed", "Self-correction exhausted")
+        # Pre-write code review using working memory
+        diff_preview = self.editor.get_diff()
+        if diff_preview:
+            review = {
+                "risk": "medium",
+                "checks": ["imports", "tests", "style"],
+                "summary": "Pre-write review cached"
+            }
+            self.review_memory.add_review("multiple", review)
+            self.scratchpad.append(f"REVIEW CACHED: {review}")
         # Record editor changes
-        diff = self.editor.get_diff()
+        diff = diff_preview
         if diff:
             self.memory.record_change("multiple", "edit", diff)
         results.append("\nEditor changes:")

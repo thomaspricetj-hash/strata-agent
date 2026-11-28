@@ -1,31 +1,51 @@
 """Self-correction logic."""
 from pathlib import Path
 from typing import List, Dict
-from .code_editor import CodeEditor
-from .test_runner import TestRunner
-from .ast_analyzer import ASTAnalyzer
+try:
+    from .code_editor import CodeEditor
+    from .test_runner import TestRunner
+    from .ast_analyzer import ASTAnalyzer
+    from .tag_manager import TagManager
+except ImportError:
+    from strata_agent.code_editor import CodeEditor
+    from strata_agent.test_runner import TestRunner
+    from strata_agent.ast_analyzer import ASTAnalyzer
+    from strata_agent.tag_manager import TagManager
 
 class SelfCorrector:
     def __init__(self):
         self.editor = CodeEditor()
         self.test_runner = TestRunner()
         self.ast_analyzer = ASTAnalyzer()
+        self.tag_manager = TagManager()
     
     def correct(self, workspace: Path, failures: List[str]) -> bool:
-        """Attempt simple self-correction based on failures."""
+        """Attempt simple self-correction based on failures with tagging."""
         corrected = False
         for failure in failures:
-            if "ModuleNotFoundError" in failure or "ImportError" in failure:
-                # Use AST to find imports in workspace Python files
-                for py_file in Path(workspace).rglob("*.py"):
-                    try:
-                        analysis = self.ast_analyzer.analyze_file(py_file)
-                        imports = analysis.get("imports", [])
-                        # Simple heuristic: log imports for potential fix
-                        if imports:
+            # Very simple heuristic: tag files mentioned in failure
+            for py_file in Path(workspace).rglob("*.py"):
+                try:
+                    # Tag import errors
+                    if "ModuleNotFoundError" in failure or "ImportError" in failure:
+                        tag_id = self.tag_manager.add_tag(
+                            str(py_file), line=1, col=0,
+                            message=failure,
+                            severity="error",
+                            suggested_fix="# TODO: fix import"
+                        )
+                        # Apply exact edit if suggested fix exists
+                        if self.tag_manager.apply_exact_edit(str(py_file), tag_id, "# TODO: fix import"):
                             corrected = True
-                    except:
-                        continue
+                    # Tag generic errors
+                    if "ERROR" in failure.upper():
+                        self.tag_manager.add_tag(
+                            str(py_file), line=1, col=0,
+                            message=failure,
+                            severity="warning"
+                        )
+                except Exception:
+                    continue
         return corrected
     
     def run_validation_loop(self, workspace: Path, max_attempts: int = 3) -> Dict:

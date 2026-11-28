@@ -1,6 +1,7 @@
 """Repository analysis tools."""
 from pathlib import Path
 from typing import Dict, List
+from concurrent.futures import ThreadPoolExecutor
 from .tools.file_tools import FileTools
 
 class RepoAnalyzer:
@@ -29,11 +30,17 @@ class RepoAnalyzer:
             "src": ["*.py", "*.ts", "*.js", "*.jsx", "*.tsx"]
         }
         results = {}
-        for category, globs in patterns.items():
+        # Parallelize per-category searches
+        def search_category(cat_globs):
             files = []
-            for glob in globs:
+            for glob in cat_globs:
                 files.extend([str(p) for p in self.file_tools.find_files(self.root, glob)])
-            results[category] = files
+            return files
+        with ThreadPoolExecutor() as ex:
+            futures = {ex.submit(search_category, globs): cat for cat, globs in patterns.items()}
+            for fut in futures:
+                cat = futures[fut]
+                results[cat] = fut.result()
         return results
     
     def get_file_types(self) -> Dict[str, int]:

@@ -175,6 +175,19 @@ Measured BFLS compression ratios on representative thought payloads:
 - 10,000 bytes → 82.9× gain (ratio 0.012)
 Overall mixed workload: ~26× effective context window increase with always-on BFLS thought compression.
 
+### Speed Improvements
+- AST mtime cache eliminates re-parsing of unchanged files
+- Repo analysis parallelized with ThreadPoolExecutor
+- LRU-cached hashing for LayeredMemory
+- Pre-compiled regex for test failure parsing
+- orjson fallback for fast JSON serialization
+- CompressedCodeCache with BFLS + in-memory mtime cache: ~32× faster repeated reads in benchmark
+
+### Working Memory & Safety
+- `ReviewMemory`: multi-layered, BFLS-compressed sliding-window working memory for pre-write code review
+- `TagManager`: tag-based error marking with exact line/col edits, prevents accidental file damage
+- Self-corrector now tags failures and applies exact edits via tags
+
 ## Next Steps
 - Wire real LLM API keys
 - Add full git diff production
