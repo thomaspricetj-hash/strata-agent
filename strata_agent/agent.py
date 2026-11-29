@@ -172,9 +172,127 @@ class StrataAgent:
             self.logger.warning(f"Reasoning review failed: {e}")
             return "Reasoning review fallback"
 
+    def _auto_route_skills(self, task: str) -> str | None:
+        """Auto-route task to skills plugin using multi-layered skill index."""
+        try:
+            from .plugins.skills_plugin import SkillsPlugin
+            skills = SkillsPlugin()
+            # Use multi-layered skill index for fast lookup
+            if skills.skill_index:
+                matches = skills.skill_index.lookup(task, top_k=3)
+                # Try each matched skill handler in order
+                for meta in matches:
+                    handler = meta.get("handler")
+                    skill_id = meta.get("skill_id")
+                    if not handler:
+                        continue
+                    # Dispatch with sensible defaults
+                    try:
+                        if skill_id == "explain_code":
+                            return handler(self.config.workspace)
+                        elif skill_id == "generate_function":
+                            return handler(task)
+                        elif skill_id == "analyze_stacktrace":
+                            return handler(task)
+                        elif skill_id == "refactor_readability":
+                            return handler(self.config.workspace)
+                        elif skill_id == "generate_unit_tests":
+                            return handler(self.config.workspace)
+                        elif skill_id == "create_dockerfile":
+                            return handler('app')
+                        elif skill_id == "detect_vulnerabilities":
+                            return handler(self.config.workspace)
+                        elif skill_id == "generate_sql":
+                            return handler(task)
+                        elif skill_id == "generate_readme":
+                            return handler(self.config.workspace)
+                        elif skill_id == "profile_performance":
+                            return handler(self.config.workspace)
+                        elif skill_id == "review_code_quality":
+                            return handler(self.config.workspace)
+                        elif skill_id == "audit_dependencies":
+                            return handler(self.config.workspace)
+                        elif skill_id == "generate_migration":
+                            return handler(task)
+                        elif skill_id == "analyze_logs":
+                            return handler(str(self.config.workspace / 'logs' / 'app.log'))
+                        elif skill_id == "generate_api_client":
+                            return handler(task)
+                        else:
+                            # Fallback generic call
+                            return handler()
+                    except Exception:
+                        continue
+                # No handler succeeded
+            # Fallback keyword routing for safety
+            t = task.lower()
+            if any(k in t for k in ['explain', 'summarize', 'trace', 'understand']):
+                return skills.explain_code(self.config.workspace)
+        except Exception as e:
+            self.logger.warning(f"Skill auto-route failed: {e}")
+        return None
+
     def receive_task(self, task: str) -> str:
         """Receive task and create plan."""
         self.logger.info(f"Receiving task: {task}")
+        # Orchestrate complex multi-step tasks first
+        try:
+            from .production_extensions import MultiAgentOrchestrator
+            mo = MultiAgentOrchestrator()
+            # Heuristic: long tasks or conjunctions -> orchestrate
+            if len(task) > 120 or any(k in task.lower() for k in ['and','then','also','plus','create','refactor','implement','add and','build and']):
+                parts = mo.decompose(task)
+                if len(parts) > 1:
+                    self.logger.info(f"Orchestrating task into {len(parts)} subtasks")
+                    # Run subtasks via skill auto-routing for each part
+                    results = []
+                    for sub in parts:
+                        sub_res = self._auto_route_skills(sub)
+                        if sub_res:
+                            results.append(f"[{sub}] => {sub_res}")
+                        else:
+                            results.append(f"[{sub}] => no skill match")
+                    self.memory.add_task(task)
+                    self.scratchpad.append(f"ORCHESTRATED: {'; '.join(results)}")
+                    return f"[Orchestrated] {len(parts)} subtasks\n" + "\n".join(results)
+        except Exception as e:
+            self.logger.warning(f"Orchestration check failed: {e}")
+        # Auto-route to skills if applicable
+        skill_result = self._auto_route_skills(task)
+        if skill_result:
+            self.logger.info(f"Skill auto-routed result")
+            self.memory.add_task(task)
+            self.scratchpad.append(f"SKILL RESULT: {skill_result}")
+            return f"[Skills Auto] {skill_result}"
+        # Professional tool selection for complex tasks
+        try:
+            from .tool_selector import ToolSelector
+            selector = ToolSelector()
+            plan = selector.plan_with_tools(task)
+            self.logger.info(f"Professional tool plan generated")
+            self.scratchpad.append(f"TOOL PLAN: {plan}")
+            # Optionally select top tools and execute first
+            tools = selector.select_tools(task, max_tools=1)
+            if tools:
+                meta = tools[0]
+                handler = meta.get("handler")
+                if handler:
+                    # Attempt quick execution with sensible defaults
+                    try:
+                        sid = meta.get("skill_id")
+                        if sid == "explain_code":
+                            quick = handler(self.config.workspace)
+                        elif sid in ["generate_function","generate_migration","analyze_stacktrace","generate_sql","generate_api_client"]:
+                            quick = handler(task)
+                        else:
+                            quick = handler(self.config.workspace)
+                        self.memory.add_task(task)
+                        self.scratchpad.append(f"SKILL RESULT: {quick}")
+                        return f"[Professional Tool] {plan}\n\n[Result] {quick}"
+                    except Exception:
+                        pass
+        except Exception as e:
+            self.logger.warning(f"Tool selection failed: {e}")
         self.memory.add_task(task)
         self.scratchpad.append(f"TASK: {task}")
         # Journal & Day Planner: record task for real workspace

@@ -8,6 +8,9 @@ class AgentConfig:
     api_provider: str = "claude"
     model: str = "claude-3-5-sonnet"
     memory_file: Path = Path("memory.json")
+    professional_mode: bool = True
+    performance_first: bool = True
+    no_bloat: bool = True
     
     def __post_init__(self):
         if isinstance(self.workspace, str):
