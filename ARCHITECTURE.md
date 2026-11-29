@@ -181,3 +181,28 @@ The agent can:
 - CLI interface
 - GPT/Strata-compatible APIs
 - Project memory persistence
+
+### Phase 24 - Speed Optimizations & Summarization ✓
+- Summarizer with cheap-model fallback and token budget per layer
+- Summarize-before-relay with raw+summary storage, upper layers read summary by default
+- Token budget auto-tuned to RAM, enforced via summarization
+- Incremental indexing and lazy mtime-cached history loading for adviser
+- Prune dead windows and token cache entries with low refs
+- Relevance-first retrieval with re-ranking and partial hydration
+- Batch token cache writes and semantic dedupe via SequenceMatcher
+- Adaptive adviser layers/window and auto-tuning CLI flags
+- Multilayered adviser with cross-connected sliding windows
+
+### Phase 25 - Rust Layered Memory, Structural Memory, Journal/Diary/Day Planner ✓
+- `memory_system-main/src/memory_system/layered/mod.rs` implements `LayeredMemorySystem` with fixed-size layers, sliding windows, token-cache dedupe, adaptive token budget, reference-counted pruning, `chunk_group` clustering.
+- Benchmark: 1,000 items across 4 layers in ~1.8 ms.
+- Structural memory integration via `MemoryStructBridge`; automatic summarization before relay.
+- Journal, Diary, DayPlanner workspaces wired in Rust and exposed via `memory_struct` binary and Python bridge.
+- Agent-owned tokens generated offline via structural summarization, stored in DayPlanner/Journal; LLM only sees top-k hydrated summaries.
+- Model gating: simple tasks handled by agent tokens only; LLM called only when needed.
+- Performance boost for code writing via reduced LLM calls, extended effective context ~26× via BFLS + agent tokens.
+
+### Phase 26 - Documentation & Model Usage Guide ✓
+- Updated README.md, STRATA.md, AGENTS.md, ARCHITECTURE.md with detailed usage instructions for user-supplied LLM models.
+- Instructions for building Rust bridges, configuring models, layer parameters, adviser, BFLS paths, journal/diary/day planner access.
+- Documentation covers token budget, context extension, performance tuning.

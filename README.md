@@ -271,6 +271,135 @@ Overall mixed workload: ~26× effective context window increase with always-on B
 - Measured speed gain: token cache 500-item store dropped from ~0.0021s to ~0.0008s with heuristic compression
 - Compression comparison: zlib ~0.0006s compress for 1KB with ~0.75 ratio; BFLS offers slightly better ratio (~289× vs 274×) but ~100× slower, confirming hybrid strategy (zlib hot, BFLS cold) is optimal
 
+## Session Adviser
+- Optional `SessionAdviser` reads whole session history from `logs/` on each tool call/result and returns contextual notes
+- Enabled via CLI `--adviser` or `adviser_enabled=True` in `LayeredAgent`
+- Runs in parallel with bottom layer processing via `ThreadPoolExecutor` so advising does not block the main loop
+- Multilayered with its own sliding window: `adviser_layers` defaults to `max(1, num_layers // 2)` and shares `window_size` with the main agent
+- Cross-connect for fast communication: `relay_up` forwards messages to adviser windows, `relay_down` merges adviser context into agent layers
+- Same speed treatment as main agents: token cache with heuristic compression, multi-layered index for fast retrieval, and advice result caching to avoid repeated LLM calls
+- Provides lightweight heuristics for errors, large results, file edits, and simple-work detection to guide the agent safely
+- When an LLM model is configured for the adviser, it uses a cheaper model automatically via `_choose_cheaper_model` for speed/cost advantage, falling back to heuristic mode if no model is available
+- CLI options: `--adviser` and `--adviser-model`
+
+## Speed & Token Optimizations
+- **Summarize-before-relay with token budget** – `Summarizer` with cheap-model fallback summarizes messages before relay, enforces token budget per layer ~256-1024 tokens auto-tuned to RAM, stores raw + summary, upper layers read summary by default
+- **Incremental indexing + lazy history load** – `SessionAdviser` caches log mtimes and only reloads changed logs; index searches are lazy and incremental
+- **Prune dead windows** – `LayeredTokenCache.prune_dead_entries` removes low-ref entries to free memory; windows are reference-counted
+- **Relevance-first retrieval** – `get_relevant_context` fetches wider pool, re-ranks by keyword overlap, hydrates top 3 fully and truncates rest
+- **Batch token cache writes** – `store_batch` used for plan steps and file edits to hash once
+- **Adaptive window size** – Adviser layers auto-tune to `max(1, num_layers // 2)` and share window size; token budget auto-tunes to available RAM
+- **Cross-layer semantic dedupe** – `relay_up` skips messages with SequenceMatcher ratio >0.85 to existing window entries
+- **Cheap-model pre-filter** – Summarizer and adviser use auto-selected cheaper models via `_choose_cheaper_model`, reducing cost/latency
+- **Auto-tuning CLI** – `--adviser-layers`, `--adviser-window`, `--token-budget` can be set manually or auto-tuned from RAM/repo size
+
+## Memory System Integration
+
+The Strata agent now integrates with the `memory_system-main` Rust crate for cognitive memory storage with pluggable compression.
+
+- `memory_system-main` CompressionMemory now auto-detects BFLS binary and uses BitDrop Fold-Layer-Slide compression for DeepStore archival, providing consistent compression with Strata's BFLS persistence layer.
+- Hybrid compression: BFLS is used when available for best ratio on repetitive memory data; fallback to zstd for speed on small payloads.
+- Automatic detection of `bfls.exe` at `D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe`.
+- Token cache, layered memory, and DeepStore all share the same BFLS backend, ensuring cross-system compatibility and reduced disk usage.
+- Plug-and-play Python bridges:
+  * `strata_agent/memory_system_bridge.py` → `MemorySystemCompressor` for BFLS compression via `memory_compress` binary
+  * `strata_agent/memory_struct_bridge.py` → `MemoryStructBridge` for full structural memory + structural thinking via `memory_struct` binary. Agents can link items to chapters, summarize with token budget, prune dead windows and retrieve relevance-first — all speed optimizations ported from Strata agents.
+- Build the bridge binary with `cargo build --release --bin memory_compress` in `memory_system-main`.
+
+## Recent Architecture Changes (Nov 2026)
+
+### Rust Layered Memory with Sliding Windows
+- `memory_system-main/src/memory_system/layered/mod.rs` implements `LayeredMemorySystem` with fixed-size layers, sliding window relay, token-cache dedupe, adaptive token budget, reference-counted pruning, and `chunk_group` clustering.
+- Benchmark: 1,000 items across 4 layers in ~1.8 ms with 100 chunk groups.
+- Layers are fixed-size and grow in depth; sliding windows relay summaries up, raw items stay in lower layers.
+
+### Structural Memory & Structural Thinking Integration
+- Agent automatically uses structural memory via `MemoryStructBridge`:
+  * `link_to_chapter`, `summarize` with token budget, `prune`, `retrieve`
+  * Summarization before relay, token budget adaptive to content length, simple-task heuristic skips LLM.
+- `strata_agent/agent.py` gates model calls with `_structural_is_simple`; only calls LLM when help is needed or context >200 tokens and task is non-simple.
+
+### Journal / Diary / Day Planner Wiring
+- Rust workspaces added: `Journal`, `Diary`, `DayPlanner`.
+- `memory_struct` binary exposes commands: `journal_record`, `journal_last`, `diary_add`, `diary_list`, `day_add`, `day_get`, `day_dates`.
+- Python bridge `MemoryStructBridge` provides Python API for these workspaces.
+- Agent records tasks, validation outcomes, and agent-owned tokens to Journal/DayPlanner automatically.
+
+### Agent-Owned Tokens & Offline Summaries
+- Agent generates tokens offline via structural summarisation, stores them in DayPlanner/Journal workspaces.
+- LLM only sees top-k hydrated summaries, never raw history.
+- `agent_token_pool` caches summaries per task; DayPlanner stores them per date for persistence.
+- This extends effective context window without consuming model tokens.
+
+### Model Gating & Token Budget
+- Simple tasks (`lint`, `format`, `validate`, `summarize`, `check`, `review`, `test`, `verify`) are handled by agent-owned tokens only.
+- Adaptive token budget: content >4k → full budget, >1k → 75%, else 50%; simple tasks halve budget.
+- Model is only invoked when `need_model = not simple and len(context) > 200`.
+
+## Using with Your Models
+
+### Prerequisites
+1. Build Rust bridges:
+```bash
+cd D:/agent/memory_system-main
+cargo build --release --bin memory_struct
+cargo build --release --bin memory_compress
+```
+2. Ensure `bfls.exe` exists at `D:/agent/-BFLS-Bitdrop-fold-layer-slide-main/bfls/target/release/bfls.exe`
+
+### Configuration
+Create `config.json`:
+```json
+{
+  "api_provider": "openai",
+  "model": "gpt-4o-mini",
+  "workspace": "D:/agent",
+  "memory_file": "D:/agent/memory.json"
+}
+```
+
+CLI usage with model selection:
+```bash
+python -m strata_agent.cli \
+  --task "Refactor auth module" \
+  --workspace D:/agent \
+  --config config.json \
+  --layers 0 \
+  --window 5 \
+  --token-budget 512
+```
+
+### Layered Memory Parameters
+- `--layers N` : 0 = auto-estimate from repo size/RAM, max 8 layers.
+- `--window N` : sliding window size per layer, default 5.
+- `--token-budget N` : token budget per layer for structural summarization.
+
+### Adviser & BFLS Paths
+- `--adviser` : enable SessionAdviser with parallel log analysis.
+- `--adviser-model` : cheaper model for adviser.
+- `--token-cache ./token_cache.bfls` : persistent BFLS token cache.
+
+### Journal / Diary / Day Planner Access
+Via Python bridge:
+```python
+from strata_agent.memory_struct_bridge import MemoryStructBridge
+bridge = MemoryStructBridge()
+bridge.journal_record("Task completed")
+bridge.day_add("2026-11-29", "Plan item")
+items = bridge.day_get("2026-11-29")
+```
+
+Via Rust CLI:
+```bash
+echo '{"cmd":"journal_record","text":"note"}' | memory_struct.exe
+```
+
+### Performance Tuning
+- Set `layer_size` in `LayeredMemory` to ~0.5% RAM, capped 10-500.
+- Enable token cache dedupe and zlib in-memory compression.
+- Use `chunk_group` for clustering items before relay.
+- Prune dead windows periodically: `LayeredMemorySystem.prune_dead()`.
+
 ## Next Steps
 - Wire real LLM API keys
 - Add full git diff production

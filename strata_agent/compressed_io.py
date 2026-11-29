@@ -6,6 +6,15 @@ from .bfls_compressor import BFLSCompressor
 class CompressedIO:
     def __init__(self, bfls_exe: Optional[Path] = None):
         self.compressor = None
+        # Auto-prefer memory_system bridge if available
+        try:
+            from .memory_system_bridge import MemorySystemCompressor
+            mem_bin = Path("D:/agent/memory_system-main/target/release/memory_compress.exe")
+            if mem_bin.exists():
+                self.compressor = MemorySystemCompressor(mem_bin)
+                return
+        except Exception:
+            pass
         if bfls_exe and Path(bfls_exe).exists():
             self.compressor = BFLSCompressor(Path(bfls_exe))
     

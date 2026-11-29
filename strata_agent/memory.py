@@ -27,12 +27,19 @@ class Memory:
         if bfls_path.exists() and self.compressor:
             tmp = self.memory_file.with_suffix(".json.tmp")
             if self.compressor.decompress(bfls_path, tmp):
-                raw = _json_loads(tmp.read_text())
+                try:
+                    raw = _json_loads(tmp.read_text())
+                except Exception:
+                    raw = {}
                 tmp.unlink(missing_ok=True)
             else:
                 raw = {}
         elif self.memory_file.exists():
-            raw = _json_loads(self.memory_file.read_text())
+            try:
+                raw = _json_loads(self.memory_file.read_text())
+            except Exception:
+                # Corrupted file, reset
+                raw = {}
         else:
             return
         if "master" in raw and "deltas" in raw:

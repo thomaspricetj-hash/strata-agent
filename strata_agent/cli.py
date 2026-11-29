@@ -16,6 +16,11 @@ def main():
     parser.add_argument("--sub-layers", type=int, default=1, help="Sub-agent layers for simple work. 0 = disabled")
     parser.add_argument("--sub-model", type=str, default=None, help="Model for sub-agents. Auto-select cheaper if not set")
     parser.add_argument("--token-cache", type=str, default=None, help="Path to token cache file for persistence")
+    parser.add_argument("--adviser", action="store_true", help="Enable session adviser that reads whole session history")
+    parser.add_argument("--adviser-model", type=str, default=None, help="Model for adviser, auto-select cheaper if not set")
+    parser.add_argument("--adviser-layers", type=int, default=None, help="Adviser layers, auto-tuned if not set")
+    parser.add_argument("--adviser-window", type=int, default=None, help="Adviser window size, auto-tuned if not set")
+    parser.add_argument("--token-budget", type=int, default=None, help="Token budget per relay, auto-tuned if not set")
     args = parser.parse_args()
     
     if args.config:
@@ -32,7 +37,12 @@ def main():
             window_size=args.window,
             sub_agent_layers=args.sub_layers,
             sub_agent_model=args.sub_model,
-            token_cache_file=Path(args.token_cache) if args.token_cache else None
+            token_cache_file=Path(args.token_cache) if args.token_cache else None,
+            adviser_enabled=args.adviser,
+            adviser_model=args.adviser_model,
+            adviser_layers=args.adviser_layers,
+            adviser_window=args.adviser_window,
+            token_budget=args.token_budget
         )
         print("Receiving task via layered agent...")
         result = agent.process_task(args.task)

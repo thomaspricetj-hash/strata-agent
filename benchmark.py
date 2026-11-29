@@ -25,7 +25,9 @@ def bench_memory():
 
 def bench_layered_agent():
     print("\n=== Layered Agent Benchmark ===")
-    cfg = AgentConfig(workspace=Path('.'), memory_file=Path(tempfile.mkdtemp()))
+    tmp_dir = Path(tempfile.mkdtemp())
+    mem_file = tmp_dir / "memory.json"
+    cfg = AgentConfig(workspace=Path('.'), memory_file=mem_file)
     start = time.perf_counter()
     la = LayeredAgent(cfg, num_layers=3, window_size=5)
     res = la.process_task("Benchmark layered agent task")

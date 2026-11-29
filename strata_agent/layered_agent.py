@@ -11,7 +11,7 @@ from .index import MultiLayeredIndex
 class LayeredAgent:
     _layer_estimate_cache = {}
 
-    def __init__(self, base_config: AgentConfig, num_layers: int = 3, window_size: int = 5, sub_agent_layers: int = 1, sub_agent_model: str | None = None, sub_agent_parallel: bool = True, token_cache_file: Path | None = None):
+    def __init__(self, base_config: AgentConfig, num_layers: int = 3, window_size: int = 5, sub_agent_layers: int = 1, sub_agent_model: str | None = None, sub_agent_parallel: bool = True, token_cache_file: Path | None = None, adviser_enabled: bool = False, adviser_model: str | None = None, adviser_layers: int | None = None, adviser_window: int | None = None, token_budget: int | None = None):
         # Auto-grow layers based on file size and memory restraints if num_layers <= 0
         if num_layers <= 0:
             num_layers = self._estimate_layers(base_config.workspace)
@@ -30,6 +30,33 @@ class LayeredAgent:
         self.layers: List[StrataAgent] = []
         self.token_cache = LayeredTokenCache(layer_size=window_size)
         self.index = MultiLayeredIndex(layer_size=window_size)
+        # Auto-tune token budget based on available RAM
+        try:
+            import psutil
+            avail_gb = psutil.virtual_memory().available / (1024**3)
+        except Exception:
+            avail_gb = 2
+        if token_budget is None:
+            token_budget = max(256, min(1024, int(avail_gb * 200)))
+        # Summarizer for token-budgeted relay
+        from .summarizer import Summarizer
+        summarizer_model = self._choose_cheaper_model(base_config.model)
+        self.summarizer = Summarizer(model=summarizer_model, provider=base_config.api_provider, token_budget=token_budget)
+        # Session adviser for whole-session awareness
+        self.adviser = None
+        if adviser_enabled:
+            from .adviser import SessionAdviser
+            # Auto-select cheaper adviser model if not specified
+            adviser_llm_model = adviser_model
+            if not adviser_llm_model:
+                adviser_llm_model = self._choose_cheaper_model(base_config.model)
+            # Auto-tune adviser layers / window if not specified
+            if adviser_layers is None:
+                adviser_layers = max(1, self.num_layers // 2)
+            if adviser_window is None:
+                adviser_window = self.window_size
+            # Adviser gets its own multilayered sliding window, cross-connected to main agent
+            self.adviser = SessionAdviser(llm_model=adviser_llm_model, adviser_layers=adviser_layers, window_size=adviser_window)
         # Auto-load token cache if file exists
         if self.token_cache_file and Path(self.token_cache_file).exists():
             try:
@@ -59,39 +86,99 @@ class LayeredAgent:
     
     def relay_up(self, layer_idx: int, message: str):
         """Relay message from layer_idx to layer_idx+1 via sliding window with token reuse."""
+        # Summarize before relay and enforce token budget
+        summary = self.summarizer.summarize(message, task_type="relay")
+        # Structural memory enhancement for performance: token-budgeted summarize
+        agent = self.layers[layer_idx] if layer_idx < len(self.layers) else None
+        if agent and getattr(agent, 'structural_bridge', None):
+            try:
+                item_id = abs(hash(message)) % 1000000
+                summary = agent._structural_summarize(summary, item_id)
+            except Exception:
+                pass
+        # Semantic dedupe: skip if similar to existing window entries
+        from difflib import SequenceMatcher
         if layer_idx < len(self.windows):
-            h = self.token_cache.store(message)
-            self.windows[layer_idx].append(h)
+            window = self.windows[layer_idx]
+            for existing_h in window:
+                existing_txt = self.token_cache.retrieve(existing_h)
+                if existing_txt and SequenceMatcher(None, summary, existing_txt).ratio() > 0.85:
+                    # Similar content already present, skip relay
+                    if self.adviser:
+                        try:
+                            self.adviser.relay_up(layer_idx, summary)
+                        except Exception:
+                            pass
+                    return
+        # Store raw for fallback and summary for fast path
+        raw_h = self.token_cache.store(message)
+        summary_h = self.token_cache.store(summary)
+        if layer_idx < len(self.windows):
+            self.windows[layer_idx].append(summary_h)
+        # Cross-connect to adviser sliding window for fast communication
+        if self.adviser:
+            try:
+                self.adviser.relay_up(layer_idx, summary)
+            except Exception:
+                pass
     
     def relay_down(self, layer_idx: int) -> str:
         """Get latest context from layer below via sliding window with token reuse."""
+        texts = []
         if layer_idx > 0:
             window = self.windows[layer_idx - 1]
-            texts = []
             for h in window:
                 txt = self.token_cache.retrieve(h)
                 if txt:
                     texts.append(txt)
-            return "\n".join(texts)
-        return ""
+        # Cross-connect adviser sliding window context
+        if self.adviser:
+            try:
+                adviser_ctx = self.adviser.relay_down(layer_idx)
+                if adviser_ctx:
+                    texts.append(f"Adviser context:\n{adviser_ctx}")
+            except Exception:
+                pass
+        return "\n".join(texts)
 
     def get_relevant_context(self, query: str, max_items: int = 5) -> str:
         """Retrieve relevant past plans/decisions via index for faster relevance-based context."""
         try:
-            results = self.index.search(query, max_results=max_items * 2)
-            texts = []
+            # Fetch wider pool for re-ranking
+            pool_size = max_items * 4
+            results = self.index.search(query, max_results=pool_size)
+            # Simple heuristic re-ranking: keyword overlap score
+            q_terms = set(query.lower().split())
+            scored = []
             for r in results:
-                txt = r.get('text') or r.get('doc')
-                if txt:
-                    texts.append(txt)
-            # Deduplicate while preserving order
+                txt = r.get('text') or r.get('doc') or ""
+                if not txt:
+                    continue
+                # Score by term overlap and length penalty
+                terms = set(txt.lower().split())
+                overlap = len(q_terms & terms)
+                score = overlap / max(1, len(terms) ** 0.5)
+                scored.append((score, txt))
+            # Sort by score descending
+            scored.sort(key=lambda x: x[0], reverse=True)
+            # Deduplicate and hydrate top items only
             seen = set()
             uniq = []
-            for t in texts:
+            for _, t in scored:
                 if t not in seen:
                     seen.add(t)
                     uniq.append(t)
-            return "\n".join(uniq[:max_items])
+                    if len(uniq) >= max_items:
+                        break
+            # Hydrate only top 3 fully, truncate rest
+            final = []
+            for i, t in enumerate(uniq):
+                if i < 3:
+                    final.append(t)
+                else:
+                    # Truncate to keep tokens low
+                    final.append(t[:500])
+            return "\n".join(final)
         except Exception:
             return ""
 
@@ -178,9 +265,25 @@ class LayeredAgent:
     def process_task(self, task: str) -> Dict[str, Any]:
         """Process task through layered agents bottom-up with optional hierarchical sub-agents."""
         results = {}
-        # Bottom layer processes first
-        bottom_agent = self.layers[0]
-        bottom_plan = bottom_agent.receive_task(task)
+        # Run adviser in parallel with bottom layer for speed
+        adviser_future = None
+        if self.adviser:
+            with ThreadPoolExecutor(max_workers=2) as ex:
+                adviser_future = ex.submit(self.adviser.advise, task)
+                bottom_agent = self.layers[0]
+                bottom_plan = bottom_agent.receive_task(task)
+        else:
+            bottom_agent = self.layers[0]
+            bottom_plan = bottom_agent.receive_task(task)
+        # Collect adviser result
+        if adviser_future:
+            try:
+                advice = adviser_future.result(timeout=10)
+                results["adviser_note"] = advice
+                # Cross-connect adviser note into layer 0 window for downstream layers
+                self.relay_up(0, f"Adviser: {advice[:200]}")
+            except Exception:
+                results["adviser_note"] = "Adviser timed out"
         results["layer_0_plan"] = bottom_plan
         # Index plan for fast retrieval
         try:

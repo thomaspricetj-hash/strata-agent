@@ -164,3 +164,17 @@ class LayeredTokenCache:
             return True
         except Exception:
             return False
+
+    def prune_dead_entries(self, min_refs: int = 1, max_age_steps: int = 1000):
+        """Prune token cache entries with low reference counts to free memory."""
+        # Remove entries with refs below threshold
+        to_remove = [k for k, v in self.refs.items() if v < min_refs]
+        for k in to_remove:
+            self._store.pop(k, None)
+            self.refs.pop(k, None)
+            # Remove from layers
+            for layer in self.layers:
+                try:
+                    layer.remove(k)
+                except ValueError:
+                    pass

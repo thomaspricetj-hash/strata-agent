@@ -40,3 +40,21 @@ Safely modify codebases while maintaining correctness.
 - Use index-augmented context with automatic threshold for relevance-based retrieval
 - Compress token cache hashes and values; use zlib in-memory and BFLS for persistent storage with auto-save/load
 - Cache layer estimates per workspace to avoid repeated walks; use heuristic compression for token cache: raw for <128 bytes, zlib only when beneficial
+- Summarize before relay with token budget per layer; store raw + summary, upper layers read summary by default
+- Prune dead windows and token cache entries with low refs; use incremental indexing and lazy history loading for adviser
+- Relevance-first retrieval with re-ranking and partial hydration; semantic dedupe via SequenceMatcher to avoid token blow-up
+- Auto-tune adviser layers, window size, and token budget from RAM/repo size; expose CLI flags for manual override
+
+## Structural Memory & Layered Memory Integration
+- Agent uses `memory_system-main` Rust crate for structural memory, layered memory, journal/diary/day planner.
+- `MemoryStructBridge` provides automatic wiring; structural summarization used before relay.
+- Agent-owned tokens generated offline via structural summaries stored in DayPlanner/Journal.
+- Model gating: simple tasks handled by agent tokens only; LLM called only when needed.
+- Fixed-size layered memory with sliding windows, chunk grouping, and clustering for performance.
+- Token budget adaptive per layer; prune dead windows and cache entries regularly.
+
+## Using with Your Models
+- Configure models in `config.json` or via CLI `--config`.
+- Build Rust bridges first: `cargo build --release --bin memory_struct`.
+- Use `--layers 0` for auto-estimate, `--window`, `--token-budget` for tuning.
+- Agent extends context via BFLS compression and agent-owned tokens, hydrating top-k summaries for LLM.
