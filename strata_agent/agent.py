@@ -76,6 +76,36 @@ class StrataAgent:
         self.ethics_adapter = EthicalMemoryAdapter(self.ethics_scorer)
         # Agent-owned token pool for extending effective context without model tokens
         self.agent_token_pool = {}
+        # Self-improving loop for skills/tools
+        try:
+            from .skill_self_improver import SkillSelfImprover
+            self.skill_improver = SkillSelfImprover()
+        except Exception:
+            self.skill_improver = None
+        # Auto-improvement engine for skills/tools
+        try:
+            from .skill_auto_improver import SkillAutoImprover
+            self.skill_auto_improver = SkillAutoImprover()
+        except Exception:
+            self.skill_auto_improver = None
+        # Production hardening: memory compaction, prefetch, versioning, context optimization
+        try:
+            from .production_hardening import memory_compactor, predictive_prefetcher, skill_versioning, context_optimizer
+            self.memory_compactor = memory_compactor
+            self.predictive_prefetcher = predictive_prefetcher
+            self.skill_versioning = skill_versioning
+            self.context_optimizer = context_optimizer
+        except Exception:
+            self.memory_compactor = None
+            self.predictive_prefetcher = None
+            self.skill_versioning = None
+            self.context_optimizer = None
+        # Mistake learning to avoid repeat errors
+        try:
+            from .mistake_learning import MistakeLearning
+            self.mistake_learning = MistakeLearning()
+        except Exception:
+            self.mistake_learning = None
     
     def _record_ethical_decision(self, decision: str, reason: str):
         enriched = self.ethics_adapter.record_decision(decision, reason)
@@ -173,56 +203,89 @@ class StrataAgent:
             return "Reasoning review fallback"
 
     def _auto_route_skills(self, task: str) -> str | None:
-        """Auto-route task to skills plugin using multi-layered skill index."""
+        """Auto-route task to skills plugin using multi-layered skill index with blending."""
+        import time
         try:
             from .plugins.skills_plugin import SkillsPlugin
+            from .skill_blender import SkillBlender
             skills = SkillsPlugin()
             # Use multi-layered skill index for fast lookup
             if skills.skill_index:
                 matches = skills.skill_index.lookup(task, top_k=3)
-                # Try each matched skill handler in order
+                # Collect results from top matches for blending
+                collected = []
                 for meta in matches:
                     handler = meta.get("handler")
                     skill_id = meta.get("skill_id")
                     if not handler:
                         continue
-                    # Dispatch with sensible defaults
+                    # Mistake avoidance check
+                    if self.mistake_learning:
+                        avoidance = self.mistake_learning.check_avoidance(task, skill_id)
+                        if avoidance:
+                            self.logger.info(f"Avoiding repeat mistake for {skill_id}: {avoidance['suggestion']}")
+                            # Skip this skill to avoid repeat
+                            continue
+                        if self.mistake_learning.should_skip_skill(task, skill_id):
+                            continue
+                    # Dispatch with sensible defaults + self-improvement recording
                     try:
+                        start = time.time()
                         if skill_id == "explain_code":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "generate_function":
-                            return handler(task)
+                            result = handler(task)
                         elif skill_id == "analyze_stacktrace":
-                            return handler(task)
+                            result = handler(task)
                         elif skill_id == "refactor_readability":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "generate_unit_tests":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "create_dockerfile":
-                            return handler('app')
+                            result = handler('app')
                         elif skill_id == "detect_vulnerabilities":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "generate_sql":
-                            return handler(task)
+                            result = handler(task)
                         elif skill_id == "generate_readme":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "profile_performance":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "review_code_quality":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "audit_dependencies":
-                            return handler(self.config.workspace)
+                            result = handler(self.config.workspace)
                         elif skill_id == "generate_migration":
-                            return handler(task)
+                            result = handler(task)
                         elif skill_id == "analyze_logs":
-                            return handler(str(self.config.workspace / 'logs' / 'app.log'))
+                            result = handler(str(self.config.workspace / 'logs' / 'app.log'))
                         elif skill_id == "generate_api_client":
-                            return handler(task)
+                            result = handler(task)
                         else:
                             # Fallback generic call
-                            return handler()
-                    except Exception:
+                            result = handler()
+                        latency = time.time() - start
+                        success = isinstance(result, str) and len(result) > 0
+                        # Record for self-improvement loop
+                        if self.skill_improver:
+                            self.skill_improver.record(skill_id, success, latency, result)
+                        # Trigger auto-improvement check
+                        if self.skill_auto_improver:
+                            self.skill_auto_improver.run_check()
+                        collected.append({"skill_id": skill_id, "result": result, "latency": latency, "success": success})
+                    except Exception as e:
+                        # Record failure and mistake
+                        if self.skill_improver:
+                            self.skill_improver.record(skill_id, False, 0.0, "")
+                        if self.mistake_learning:
+                            self.mistake_learning.record_mistake(task, skill_id, str(e), context="auto_route")
                         continue
+                # Blend results for performance
+                if collected:
+                    blender = SkillBlender(self.skill_improver)
+                    blended = blender.blend_for_performance(collected)
+                    return blended["blended"]
+            # Fallback keyword routing for safety
                 # No handler succeeded
             # Fallback keyword routing for safety
             t = task.lower()
@@ -267,30 +330,45 @@ class StrataAgent:
         # Professional tool selection for complex tasks
         try:
             from .tool_selector import ToolSelector
+            from .tool_blender import ToolBlender
+            import time
             selector = ToolSelector()
             plan = selector.plan_with_tools(task)
             self.logger.info(f"Professional tool plan generated")
             self.scratchpad.append(f"TOOL PLAN: {plan}")
-            # Optionally select top tools and execute first
-            tools = selector.select_tools(task, max_tools=1)
+            # Select top tools and blend for performance
+            tools = selector.select_tools(task, max_tools=3)
             if tools:
-                meta = tools[0]
-                handler = meta.get("handler")
-                if handler:
-                    # Attempt quick execution with sensible defaults
+                collected = []
+                for meta in tools:
+                    handler = meta.get("handler")
+                    sid = meta.get("skill_id")
+                    if not handler:
+                        continue
                     try:
-                        sid = meta.get("skill_id")
+                        start = time.time()
                         if sid == "explain_code":
-                            quick = handler(self.config.workspace)
+                            res = handler(self.config.workspace)
                         elif sid in ["generate_function","generate_migration","analyze_stacktrace","generate_sql","generate_api_client"]:
-                            quick = handler(task)
+                            res = handler(task)
                         else:
-                            quick = handler(self.config.workspace)
-                        self.memory.add_task(task)
-                        self.scratchpad.append(f"SKILL RESULT: {quick}")
-                        return f"[Professional Tool] {plan}\n\n[Result] {quick}"
+                            res = handler(self.config.workspace)
+                        latency = time.time() - start
+                        success = isinstance(res, str) and len(res) > 0
+                        # Record for self-improvement
+                        if self.skill_improver:
+                            self.skill_improver.record(sid, success, latency, res)
+                        collected.append({"tool_id": sid, "result": res, "latency": latency, "success": success})
                     except Exception:
-                        pass
+                        if self.skill_improver:
+                            self.skill_improver.record(sid, False, 0.0, "")
+                        continue
+                if collected:
+                    blender = ToolBlender(self.skill_improver)
+                    blended = blender.blend_for_performance(collected)
+                    self.memory.add_task(task)
+                    self.scratchpad.append(f"TOOL RESULT: {blended['blended'][:200]}")
+                    return f"[Professional Tool] {plan}\n\n[Blended Result - {blended['strategy']}]\n{blended['blended']}"
         except Exception as e:
             self.logger.warning(f"Tool selection failed: {e}")
         self.memory.add_task(task)
