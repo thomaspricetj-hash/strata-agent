@@ -1,7 +1,9 @@
 """Benchmark suite for Strata Agent."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import time
 import tempfile
-from pathlib import Path
 from strata_agent.memory import Memory
 from strata_agent.config import AgentConfig
 from strata_agent.layered_agent import LayeredAgent

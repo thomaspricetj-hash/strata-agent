@@ -9,7 +9,7 @@ def main():
     parser.add_argument("--task", required=True, help="Task description")
     parser.add_argument("--workspace", default=".", help="Workspace path")
     parser.add_argument("--json", action="store_true", help="Output JSON")
-    parser.add_argument("--memory-file", default="memory.json", help="Memory file path")
+    parser.add_argument("--memory-file", default="data/memory/memory.json", help="Memory file path")
     parser.add_argument("--config", default=None, help="Config JSON file path")
     parser.add_argument("--layers", type=int, default=1, help="Number of layers for layered agent. 0 = auto-estimate")
     parser.add_argument("--window", type=int, default=5, help="Sliding window size between layers")

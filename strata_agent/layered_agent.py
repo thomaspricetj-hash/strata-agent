@@ -72,11 +72,13 @@ class LayeredAgent:
         
         for i in range(num_layers):
             # Each layer gets its own memory file
+            layer_dir = base_config.memory_file.parent / "layers"
+            layer_dir.mkdir(parents=True, exist_ok=True)
             layer_config = AgentConfig(
                 workspace=base_config.workspace,
                 api_provider=base_config.api_provider,
                 model=base_config.model,
-                memory_file=Path(f"memory_layer_{i}.json")
+                memory_file=layer_dir / f"memory_layer_{i}.json"
             )
             agent = StrataAgent(layer_config)
             self.layers.append(agent)
@@ -339,11 +341,13 @@ class LayeredAgent:
                     sub_model = self.sub_agent_model
                 else:
                     sub_model = self._choose_cheaper_model(self.layers[0].config.model)
+                layer_dir = self.layers[0].config.memory_file.parent / "layers"
+                layer_dir.mkdir(parents=True, exist_ok=True)
                 sub_config = AgentConfig(
                     workspace=self.layers[0].config.workspace,
                     api_provider=self.layers[0].config.api_provider,
                     model=sub_model,
-                    memory_file=Path(f"memory_layer_{i}_sub.json")
+                    memory_file=layer_dir / f"memory_layer_{i}_sub.json"
                 )
                 sub_task = f"Sub-task for layer {i}: {enriched_task}"
                 # Prepare job closure capturing task

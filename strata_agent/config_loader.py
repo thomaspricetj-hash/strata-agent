@@ -8,7 +8,7 @@ def load_config(path: Path) -> AgentConfig:
     workspace = data.get("workspace", ".")
     api_provider = data.get("api_provider", "claude")
     model = data.get("model", "claude-3-5-sonnet")
-    memory_file = data.get("memory_file", "memory.json")
+    memory_file = data.get("memory_file", "data/memory/memory.json")
     return AgentConfig(
         workspace=Path(workspace),
         api_provider=api_provider,

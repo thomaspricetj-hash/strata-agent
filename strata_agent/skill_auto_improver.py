@@ -6,8 +6,8 @@ from pathlib import Path
 import json, time, shutil
 from typing import Dict, Any
 
-USAGE_DB = Path("D:/agent/skill_usage.json")
-IMPROVEMENTS_LOG = Path("D:/agent/skill_improvements.json")
+USAGE_DB = Path("D:/agent/data/skill_usage.json")
+IMPROVEMENTS_LOG = Path("D:/agent/data/skill_improvements.json")
 SKILLS_DIR = Path("D:/agent/strata_agent/plugins")
 
 class SkillAutoImprover:

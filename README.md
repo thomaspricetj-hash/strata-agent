@@ -354,7 +354,7 @@ Create `config.json`:
   "api_provider": "openai",
   "model": "gpt-4o-mini",
   "workspace": "D:/agent",
-  "memory_file": "D:/agent/memory.json"
+  "memory_file": "data/memory/memory.json"
 }
 ```
 
@@ -599,7 +599,6 @@ All changes tested and benchmarked. Ready for GitHub release.
 
 All production grade, no stubs, integrated into skill index and auto-routing.
 
-
 ## 2026-11-29 Orchestrator Integration & Final Production Hardening
 
 ### Orchestrator Automatically Enabled
@@ -828,4 +827,23 @@ All improvements made to Strata Agent:
 - Visual checklist & progress bar, gear animation, RAM bar
 - New project creation anywhere, offline model support, settings
 
+### Non-Technical / Zero-Terminal Usage
+- **One-click launch**: `launch.bat` double-click to start GUI, no terminal needed
+- **First-run onboarding wizard**: guided 3-step setup for workspace, model, and simple mode
+- **Quick Actions bar**: one-click buttons Explain File, Find Bugs, Create Test, Summarize – no typing required
+- **Simple Mode GUI**: `simple_gui.py` ultra-minimal chat window with 3 big buttons for absolute beginners
+- **Desktop helpers**: `create_desktop_shortcut.bat` and `setup_first_time.bat` to create Desktop shortcut and default workspace
+- **USER_GUIDE.md**: plain-English guide for users who never use a terminal
+- Auto-config creation, simple_mode default, tooltips and guided tips built into onboarding
+
 All features are production grade, fully integrated, tested, and benchmarked.
+
+## Folder Organization
+
+For easier navigation:
+- `launch.bat` - One-click start at root
+- `launchers/` - `launch_gui.py`, `simple_gui.py`, `setup_first_time.bat`
+- `docs/` - `USER_GUIDE.md`, `ARCHITECTURE.md`, `STRATA.md`, `CHANGELOG.md`, etc.
+- `strata_agent/` - Core agent code
+- `memory_system-main/` - Rust memory system
+- See `INDEX.md` for full map

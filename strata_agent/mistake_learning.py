@@ -7,7 +7,7 @@ import json, time, hashlib, re
 from collections import defaultdict
 from typing import Dict, Any
 
-MISTAKE_DB = Path("D:/agent/mistake_db.json")
+MISTAKE_DB = Path("D:/agent/data/mistake_db.json")
 MISTAKE_INDEX = defaultdict(list)
 
 class MistakeLearning:

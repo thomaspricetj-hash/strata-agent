@@ -7,7 +7,7 @@ import json, time, threading
 from collections import defaultdict, deque
 import hashlib
 
-USAGE_DB = Path("D:/agent/skill_usage.json")
+USAGE_DB = Path("D:/agent/data/skill_usage.json")
 CACHE_DIR = Path("D:/agent/skill_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 

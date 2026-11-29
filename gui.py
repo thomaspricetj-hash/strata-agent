@@ -57,6 +57,10 @@ class StrataGUI:
         file_menu = tk.Menu(menubar, tearoff=0)
         file_menu.add_command(label="New Project", command=self.new_project)
         file_menu.add_command(label="Browse Workspace", command=self.browse_workspace)
+        # Recent projects submenu
+        self.recent_menu = tk.Menu(file_menu, tearoff=0)
+        file_menu.add_cascade(label="Recent Projects", menu=self.recent_menu, underline=0)
+        self._update_recent_menu()
         file_menu.add_command(label="Save Config", command=self.save_config)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=root.quit)
@@ -79,15 +83,33 @@ class StrataGUI:
         tk.Label(self.header_frame, text='Strata Agent', fg='#4da3ff', bg='#0f1115', font=('Segoe UI', 16, 'bold')).pack(side=tk.LEFT)
         tk.Label(self.header_frame, text='Structural Memory • Layered Reasoning • Production Control', fg='#9aa4b2', bg='#0f1115', font=('Segoe UI', 9)).pack(side=tk.LEFT, padx=12)
 
+        # Quick Actions for absolute beginners
+        qa_frame = tk.Frame(root, bg='#151922')
+        qa_frame.pack(fill=tk.X, padx=8, pady=4)
+        tk.Label(qa_frame, text='Quick Actions:', fg='#4da3ff', bg='#151922', font=('Segoe UI', 10, 'bold')).pack(side=tk.LEFT)
+        actions = [
+            ("Explain File", "Explain this file"),
+            ("Find Bugs", "Find and fix bugs in this project"),
+            ("Create Test", "Create unit tests for this project"),
+            ("Summarize", "Summarize this project")
+        ]
+        for name, prompt in actions:
+            tk.Button(qa_frame, text=name, command=lambda p=prompt: self.quick_task(p), bg='#1f2635', fg='#e6e9f2', relief='flat').pack(side=tk.LEFT, padx=4)
+
         # Top bar
         top = tk.Frame(root)
         top.pack(fill=tk.X, padx=8, pady=4)
         tk.Label(top, text="Workspace:").pack(side=tk.LEFT)
         self.workspace_var = tk.StringVar(value=str(Path.cwd()))
-        tk.Entry(top, textvariable=self.workspace_var, width=70).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+        tk.Entry(top, textvariable=self.workspace_var, width=50).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
         tk.Button(top, text="Browse", command=self.browse_workspace).pack(side=tk.LEFT)
         tk.Button(top, text="New Project", command=self.new_project).pack(side=tk.LEFT, padx=5)
         tk.Button(top, text="Tools", command=self.open_tools_window).pack(side=tk.LEFT, padx=5)
+        # Search bar
+        tk.Label(top, text="Search:").pack(side=tk.LEFT, padx=(10,0))
+        self.search_var = tk.StringVar()
+        tk.Entry(top, textvariable=self.search_var, width=30).pack(side=tk.LEFT, padx=5)
+        tk.Button(top, text="Go", command=self.do_search).pack(side=tk.LEFT)
 
         # Config bar
         cfg = tk.Frame(root)
@@ -126,6 +148,8 @@ class StrataGUI:
         self.tree = ttk.Treeview(left)
         self.tree.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
         self.tree.bind("<Double-1>", self.on_file_double_click)
+        self.tree.bind("<<TreeviewSelect>>", self.on_file_select)
+        self.tree.bind("<Button-3>", self.on_tree_right_click)
         # Drag & drop support for file tree
         if DND_FILES:
             self.tree.drop_target_register(DND_FILES)
@@ -150,6 +174,7 @@ class StrataGUI:
         right_nb.add(editor_tab, text='Editor')
         self.editor = scrolledtext.ScrolledText(editor_tab, wrap=tk.NONE)
         self.editor.pack(fill=tk.BOTH, expand=True)
+        self.editor.bind('<KeyRelease>', self.on_editor_change)
         # Drag & drop support for editor
         if DND_FILES:
             self.editor.drop_target_register(DND_FILES)
@@ -158,11 +183,28 @@ class StrataGUI:
         editor_btns.pack(fill=tk.X)
         tk.Button(editor_btns, text="Save", command=self.save_editor).pack(side=tk.LEFT, padx=2)
         tk.Button(editor_btns, text="Close", command=lambda: self.editor.delete('1.0', tk.END)).pack(side=tk.LEFT)
+        self._autosave_after_id = None
+
+        # Preview tab
+        preview_tab = tk.Frame(right_nb)
+        right_nb.add(preview_tab, text='Preview')
+        self.preview_text = scrolledtext.ScrolledText(preview_tab, wrap=tk.WORD, state='disabled')
+        self.preview_text.pack(fill=tk.BOTH, expand=True)
 
         # Skills tab
         skills_tab = tk.Frame(right_nb)
         right_nb.add(skills_tab, text='Skills')
         self._build_skills_tab(skills_tab)
+
+        # Terminal tab
+        terminal_tab = tk.Frame(right_nb)
+        right_nb.add(terminal_tab, text='Terminal')
+        self.terminal_text = scrolledtext.ScrolledText(terminal_tab, wrap=tk.NONE, bg='black', fg='green')
+        self.terminal_text.pack(fill=tk.BOTH, expand=True)
+        term_btns = tk.Frame(terminal_tab)
+        term_btns.pack(fill=tk.X)
+        tk.Button(term_btns, text="Clear", command=lambda: self.terminal_text.delete('1.0', tk.END)).pack(side=tk.LEFT, padx=2)
+        tk.Button(term_btns, text="Run pwd", command=lambda: self.run_terminal_command('pwd')).pack(side=tk.LEFT, padx=2)
 
         # Input bar
         inp = tk.Frame(root)
@@ -216,10 +258,14 @@ class StrataGUI:
         self.current_file = None
         self.refresh_tree()
         self.load_config()
+        # First-run onboarding for non-technical users
+        if not CONFIG_PATH.exists() or self.workspace_var.get() == str(Path.cwd()):
+            self.root.after(500, self.show_onboarding)
         # Keyboard shortcuts
         root.bind('<Control-r>', lambda e: self.run_task())
         root.bind('<Control-p>', lambda e: self.plan_task())
         root.bind('<Control-s>', lambda e: self.save_editor())
+        root.bind('<Control-Shift-p>', lambda e: self.show_command_palette())
         # Auto-save config on close
         root.protocol('WM_DELETE_WINDOW', self.on_close)
 
@@ -309,6 +355,7 @@ class StrataGUI:
             self.workspace_var.set(str(p))
             self.refresh_tree()
             self.agent = None
+            self._add_recent_project(str(p))
             self.logger.info(f"Workspace changed to {d}")
 
     def new_project(self):
@@ -323,6 +370,7 @@ class StrataGUI:
             new_path.mkdir(parents=True, exist_ok=True)
             self.workspace_var.set(str(new_path))
             self.agent = None
+            self._add_recent_project(str(new_path))
             self.log(f"Created new project: {new_path}")
             self.refresh_tree()
         except Exception as e:
@@ -467,6 +515,19 @@ class StrataGUI:
         self.agent_thread = threading.Thread(target=worker, daemon=True)
         self.agent_thread.start()
 
+    def quick_task(self, prompt):
+        """Beginner friendly quick actions - auto fill task and run"""
+        # Try to make prompt context-aware
+        if prompt.startswith("Explain"):
+            # If a file is selected, make it specific
+            if self.current_file:
+                prompt = f"Explain this file: {self.current_file.name}"
+        elif "project" in prompt.lower():
+            ws = self.workspace_var.get()
+            prompt = f"{prompt} for workspace {ws}"
+        self.task_var.set(prompt)
+        self.run_task()
+
     def refresh_tree(self):
         for i in self.tree.get_children():
             self.tree.delete(i)
@@ -481,6 +542,24 @@ class StrataGUI:
                 if p.is_dir():
                     self.tree.insert(nid, 'end', text="...", values=())
         except PermissionError:
+            pass
+
+    def on_file_select(self, event):
+        try:
+            item = self.tree.selection()[0]
+            path = self.tree.item(item, 'values')[0]
+            p = Path(path)
+            if not p.is_dir():
+                # Preview file
+                try:
+                    text = p.read_text(encoding='utf-8', errors='ignore')
+                    self.preview_text.config(state='normal')
+                    self.preview_text.delete('1.0', tk.END)
+                    self.preview_text.insert('1.0', text[:20000])
+                    self.preview_text.config(state='disabled')
+                except Exception:
+                    pass
+        except Exception:
             pass
 
     def on_file_double_click(self, event):
@@ -678,6 +757,123 @@ class CustomTool(BasePlugin):
     def _stop_gear_animation(self):
         self._gear_running = False
         self.gear_label.config(text='')
+
+    def show_command_palette(self):
+        win = tk.Toplevel(self.root)
+        win.title("Command Palette")
+        win.geometry("600x400")
+        win.transient(self.root)
+        entry = tk.Entry(win, font=('Segoe UI', 12))
+        entry.pack(fill=tk.X, padx=10, pady=10)
+        listbox = tk.Listbox(win, font=('Segoe UI', 10))
+        listbox.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        commands = [
+            "Run Task", "Plan Task", "Save Editor", "New Project", "Browse Workspace",
+            "Reload Agent", "Tools Manager", "Settings", "Export Chat", "List Files"
+        ]
+        for c in commands:
+            listbox.insert(tk.END, c)
+        def execute_cmd():
+            sel = listbox.get(tk.ACTIVE)
+            win.destroy()
+            if sel == "Run Task": self.run_task()
+            elif sel == "Plan Task": self.plan_task()
+            elif sel == "Save Editor": self.save_editor()
+            elif sel == "New Project": self.new_project()
+            elif sel == "Browse Workspace": self.browse_workspace()
+            elif sel == "Reload Agent": self.reload_agent()
+            elif sel == "Tools Manager": self.open_tools_window()
+            elif sel == "Settings": self.open_settings()
+            elif sel == "Export Chat": self.export_chat()
+            elif sel == "List Files": self.list_files()
+        entry.bind('<Return>', lambda e: execute_cmd())
+        listbox.bind('<Double-Button-1>', lambda e: execute_cmd())
+        entry.focus_set()
+
+    def _update_recent_menu(self):
+        try:
+            self.recent_menu.delete(0, 'end')
+            recent = self.config.get('recent_projects', []) if hasattr(self, 'config') else []
+            # Load from config file if available
+            if CONFIG_PATH.exists():
+                data = json.loads(CONFIG_PATH.read_text())
+                recent = data.get('recent_projects', [])
+            if not recent:
+                self.recent_menu.add_command(label="(none)", state='disabled')
+                return
+            for p in recent[:8]:
+                self.recent_menu.add_command(label=p, command=lambda p=p: self.open_recent_project(p))
+        except Exception:
+            pass
+
+    def open_recent_project(self, path):
+        self.workspace_var.set(path)
+        self.refresh_tree()
+        self.log(f"Opened recent project: {path}")
+        self._add_recent_project(path)
+
+    def _add_recent_project(self, path):
+        try:
+            if CONFIG_PATH.exists():
+                data = json.loads(CONFIG_PATH.read_text())
+            else:
+                data = {}
+            recent = data.get('recent_projects', [])
+            if path in recent:
+                recent.remove(path)
+            recent.insert(0, path)
+            data['recent_projects'] = recent[:10]
+            CONFIG_PATH.write_text(json.dumps(data, indent=2))
+            self._update_recent_menu()
+        except Exception:
+            pass
+
+    def on_editor_change(self, event):
+        # Debounced auto-save
+        if self._autosave_after_id:
+            self.root.after_cancel(self._autosave_after_id)
+        self._autosave_after_id = self.root.after(2000, self.auto_save_editor)
+
+    def auto_save_editor(self):
+        try:
+            if self.current_file:
+                self.save_editor()
+                self.log("Auto-saved editor")
+        except Exception:
+            pass
+        self._autosave_after_id = None
+
+    def do_search(self):
+        query = self.search_var.get().strip()
+        if not query:
+            return
+        workspace = Path(self.workspace_var.get())
+        matches = []
+        try:
+            for p in workspace.rglob("*"):
+                if p.is_file() and query.lower() in p.name.lower():
+                    matches.append(str(p.relative_to(workspace)))
+                    if len(matches) >= 50:
+                        break
+        except Exception:
+            pass
+        self.log(f"Search '{query}' found {len(matches)} matches")
+        # Show in chat
+        for m in matches[:20]:
+            self.log(f"  {m}")
+
+    def run_terminal_command(self, cmd):
+        try:
+            import subprocess, os
+            cwd = str(Path(self.workspace_var.get()))
+            self.terminal_text.insert(tk.END, f"$ {cmd}\n")
+            result = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=10)
+            out = result.stdout or ""
+            err = result.stderr or ""
+            self.terminal_text.insert(tk.END, out + err + "\n")
+            self.terminal_text.see(tk.END)
+        except Exception as e:
+            self.terminal_text.insert(tk.END, f"Error: {e}\n")
 
     def on_close(self):
         try:
@@ -994,6 +1190,63 @@ class CustomTool(BasePlugin):
         except Exception as e:
             messagebox.showerror("Error", str(e))
 
+    def show_onboarding(self):
+        """Simple guided setup for non-technical users - no terminal needed"""
+        if CONFIG_PATH.exists():
+            # Already configured
+            return
+        win = tk.Toplevel(self.root)
+        win.title("Welcome to Strata Agent - Quick Start")
+        win.geometry("600x500")
+        win.transient(self.root)
+        win.grab_set()
+        # Header
+        hdr = tk.Frame(win, bg='#0f1115')
+        hdr.pack(fill=tk.X, padx=10, pady=10)
+        tk.Label(hdr, text="Welcome!", fg='#4da3ff', bg='#0f1115', font=('Segoe UI', 16, 'bold')).pack(anchor='w')
+        tk.Label(hdr, text="No terminal needed. We'll set up everything for you.", fg='#9aa4b2', bg='#0f1115', font=('Segoe UI', 10)).pack(anchor='w')
+        body = tk.Frame(win)
+        body.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+        tk.Label(body, text="1. Choose your workspace folder", font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(10,2))
+        ws_var = tk.StringVar(value=str(Path('D:/agent')))
+        ws_frame = tk.Frame(body)
+        ws_frame.pack(fill=tk.X, pady=2)
+        tk.Entry(ws_frame, textvariable=ws_var, width=50).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        tk.Button(ws_frame, text="Browse", command=lambda: self._onboarding_browse(ws_var)).pack(side=tk.LEFT, padx=5)
+        tk.Label(body, text="2. Pick a model - Simple mode uses built-in defaults", font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(15,2))
+        model_var = tk.StringVar(value="gpt-4o-mini")
+        models = ["gpt-4o-mini","gpt-4o","claude-3-haiku","local-llama3","local-mistral"]
+        ttk.OptionMenu(body, model_var, "gpt-4o-mini", *models).pack(anchor='w')
+        tk.Label(body, text="3. Simple Mode enabled - hides advanced settings", font=('Segoe UI', 10), fg='#9aa4b2').pack(anchor='w', pady=(5,10))
+        tk.Label(body, text="Tips:", font=('Segoe UI', 11, 'bold')).pack(anchor='w')
+        tips = ["• Drag and drop files onto the window to open them", "• Type a task in Chat and press Enter", "• Use Tools menu for Settings if you need more options", "• New Project button creates folders for you"]
+        for t in tips:
+            tk.Label(body, text=t, anchor='w', justify='left').pack(anchor='w')
+        btns = tk.Frame(win)
+        btns.pack(fill=tk.X, padx=20, pady=10)
+        def finish():
+            # Save config
+            cfg = {
+                "workspace": ws_var.get(),
+                "provider": "openai",
+                "model": model_var.get(),
+                "theme": "Dark Futuristic",
+                "simple_mode": True
+            }
+            CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
+            self.workspace_var.set(ws_var.get())
+            self.model_var.set(model_var.get())
+            self.load_config()
+            self.refresh_tree()
+            self.log("Welcome! Setup complete. You can now start chatting with the agent.")
+            messagebox.showinfo("Ready", "Setup complete! You can now use Strata Agent without any terminal.")
+            win.destroy()
+        tk.Button(btns, text="Start Using Agent", command=finish, bg='#4da3ff', fg='white').pack(side=tk.RIGHT, padx=5)
+        tk.Button(btns, text="Skip", command=win.destroy).pack(side=tk.RIGHT)
+    def _onboarding_browse(self, var):
+        d = filedialog.askdirectory(initialdir=var.get() or str(Path.home()))
+        if d:
+            var.set(d)
     def show_about(self):
         messagebox.showinfo("About", "Strata Agent GUI\nVersion 1.2\nProduction-grade interface for Strata Agent with structural memory, layered memory, RAM-aware overflow, tool management, multi-chat, and offline model support.")
 
