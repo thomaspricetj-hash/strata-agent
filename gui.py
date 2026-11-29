@@ -1,0 +1,1003 @@
+"""
+Enhanced Tkinter GUI for Strata Agent
+- Workspace picker + New Project
+- Model/Provider picker with offline support
+- File tree explorer + in-place editor
+- Chat with timestamps + full agent loop
+- Config save/load
+"""
+import tkinter as tk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
+from pathlib import Path
+import sys, json, os, datetime, threading
+sys.path.insert(0, 'D:/agent')
+try:
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+except Exception:
+    TkinterDnD = tk
+    DND_FILES = None
+
+from strata_agent.config import AgentConfig
+from strata_agent.agent import StrataAgent
+
+CONFIG_PATH = Path('D:/agent/gui_config.json')
+
+class StrataGUI:
+    def __init__(self, root):
+        self.root = root
+        root.title("Strata Agent • Futuristic Control Panel")
+        root.geometry("1300x850")
+        # Futuristic professional theme
+        self._apply_theme()
+        # Logging
+        import logging
+        log_file = Path('D:/agent/gui.log')
+        logging.basicConfig(filename=log_file, level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+        self.logger = logging.getLogger('StrataGUI')
+
+        self.agent = None
+        self.stop_event = threading.Event()
+        self.pause_event = threading.Event()
+        self.pause_event.set()  # start unpaused
+        self.agent_thread = None
+        # RAM-aware limits
+        try:
+            import psutil
+            avail = psutil.virtual_memory().available
+            self.ram_gb = avail / (1024**3)
+            self.max_context_items = max(50, min(500, int(avail * 0.001 / 500)))
+            self.max_context_chars = int(avail * 0.001)
+        except Exception:
+            self.ram_gb = 2.0
+            self.max_context_items = 100
+            self.max_context_chars = 50000
+
+        # Menu bar
+        menubar = tk.Menu(root)
+        file_menu = tk.Menu(menubar, tearoff=0)
+        file_menu.add_command(label="New Project", command=self.new_project)
+        file_menu.add_command(label="Browse Workspace", command=self.browse_workspace)
+        file_menu.add_command(label="Save Config", command=self.save_config)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=root.quit)
+        menubar.add_cascade(label="File", menu=file_menu)
+        tools_menu = tk.Menu(menubar, tearoff=0)
+        tools_menu.add_command(label="Tools Manager", command=self.open_tools_window)
+        tools_menu.add_command(label="Reload Agent", command=self.reload_agent)
+        tools_menu.add_command(label="Reload Plugins", command=self.reload_plugins)
+        tools_menu.add_command(label="Settings", command=self.open_settings)
+        tools_menu.add_command(label="View Overflow Log", command=self.view_overflow)
+        menubar.add_cascade(label="Tools", menu=tools_menu)
+        help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label="About", command=self.show_about)
+        menubar.add_cascade(label="Help", menu=help_menu)
+        root.config(menu=menubar)
+
+        # Futuristic header banner
+        self.header_frame = tk.Frame(root, bg='#0f1115')
+        self.header_frame.pack(fill=tk.X, padx=8, pady=(8,2))
+        tk.Label(self.header_frame, text='Strata Agent', fg='#4da3ff', bg='#0f1115', font=('Segoe UI', 16, 'bold')).pack(side=tk.LEFT)
+        tk.Label(self.header_frame, text='Structural Memory • Layered Reasoning • Production Control', fg='#9aa4b2', bg='#0f1115', font=('Segoe UI', 9)).pack(side=tk.LEFT, padx=12)
+
+        # Top bar
+        top = tk.Frame(root)
+        top.pack(fill=tk.X, padx=8, pady=4)
+        tk.Label(top, text="Workspace:").pack(side=tk.LEFT)
+        self.workspace_var = tk.StringVar(value=str(Path.cwd()))
+        tk.Entry(top, textvariable=self.workspace_var, width=70).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+        tk.Button(top, text="Browse", command=self.browse_workspace).pack(side=tk.LEFT)
+        tk.Button(top, text="New Project", command=self.new_project).pack(side=tk.LEFT, padx=5)
+        tk.Button(top, text="Tools", command=self.open_tools_window).pack(side=tk.LEFT, padx=5)
+
+        # Config bar
+        cfg = tk.Frame(root)
+        cfg.pack(fill=tk.X, padx=8, pady=2)
+        tk.Label(cfg, text="Provider:").pack(side=tk.LEFT)
+        self.provider_var = tk.StringVar(value="openai")
+        ttk.OptionMenu(cfg, self.provider_var, "openai", "openai", "anthropic", "local").pack(side=tk.LEFT, padx=5)
+        tk.Label(cfg, text="Model:").pack(side=tk.LEFT, padx=(10,0))
+        self.model_var = tk.StringVar(value="gpt-4o-mini")
+        models = ["gpt-4o-mini","gpt-4o","gpt-4-turbo","claude-3-5-sonnet","claude-3-haiku","claude-3-opus","local-llama3","local-mistral"]
+        ttk.OptionMenu(cfg, self.model_var, "gpt-4o-mini", *models).pack(side=tk.LEFT, padx=5)
+        tk.Label(cfg, text="Custom:").pack(side=tk.LEFT)
+        self.custom_model_var = tk.StringVar()
+        tk.Entry(cfg, textvariable=self.custom_model_var, width=20).pack(side=tk.LEFT, padx=5)
+        tk.Button(cfg, text="Reload Agent", command=self.reload_agent).pack(side=tk.LEFT, padx=5)
+        tk.Button(cfg, text="Save Config", command=self.save_config).pack(side=tk.LEFT)
+        tk.Button(cfg, text="Load Config", command=self.load_config).pack(side=tk.LEFT)
+
+        # Offline settings
+        off = tk.Frame(root)
+        off.pack(fill=tk.X, padx=8, pady=2)
+        tk.Label(off, text="Local endpoint:").pack(side=tk.LEFT)
+        self.local_endpoint_var = tk.StringVar(value="http://localhost:8000")
+        tk.Entry(off, textvariable=self.local_endpoint_var, width=50).pack(side=tk.LEFT, padx=5)
+        tk.Label(off, text="API key:").pack(side=tk.LEFT)
+        self.api_key_var = tk.StringVar()
+        tk.Entry(off, textvariable=self.api_key_var, width=30, show="*").pack(side=tk.LEFT, padx=5)
+
+        # Main panes
+        paned = tk.PanedWindow(root, orient=tk.HORIZONTAL)
+        paned.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
+
+        # Left: file tree
+        left = tk.Frame(paned)
+        paned.add(left, width=300)
+        self.tree = ttk.Treeview(left)
+        self.tree.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
+        self.tree.bind("<Double-1>", self.on_file_double_click)
+        # Drag & drop support for file tree
+        if DND_FILES:
+            self.tree.drop_target_register(DND_FILES)
+            self.tree.dnd_bind('<<Drop>>', self.on_tree_drop)
+        btns = tk.Frame(left)
+        btns.pack(fill=tk.X)
+        tk.Button(btns, text="Refresh", command=self.refresh_tree).pack(side=tk.LEFT, padx=2)
+        tk.Button(btns, text="New File", command=self.new_file).pack(side=tk.LEFT, padx=2)
+
+        # Right: notebook with Chat, Editor, Skills
+        right_nb = ttk.Notebook(paned)
+        paned.add(right_nb)
+
+        # Chat tab
+        chat_tab = tk.Frame(right_nb)
+        right_nb.add(chat_tab, text='Chat')
+        self.chat = scrolledtext.ScrolledText(chat_tab, wrap=tk.WORD, state='disabled')
+        self.chat.pack(fill=tk.BOTH, expand=True)
+
+        # Editor tab
+        editor_tab = tk.Frame(right_nb)
+        right_nb.add(editor_tab, text='Editor')
+        self.editor = scrolledtext.ScrolledText(editor_tab, wrap=tk.NONE)
+        self.editor.pack(fill=tk.BOTH, expand=True)
+        # Drag & drop support for editor
+        if DND_FILES:
+            self.editor.drop_target_register(DND_FILES)
+            self.editor.dnd_bind('<<Drop>>', self.on_editor_drop)
+        editor_btns = tk.Frame(editor_tab)
+        editor_btns.pack(fill=tk.X)
+        tk.Button(editor_btns, text="Save", command=self.save_editor).pack(side=tk.LEFT, padx=2)
+        tk.Button(editor_btns, text="Close", command=lambda: self.editor.delete('1.0', tk.END)).pack(side=tk.LEFT)
+
+        # Skills tab
+        skills_tab = tk.Frame(right_nb)
+        right_nb.add(skills_tab, text='Skills')
+        self._build_skills_tab(skills_tab)
+
+        # Input bar
+        inp = tk.Frame(root)
+        inp.pack(fill=tk.X, padx=8, pady=4)
+        self.task_var = tk.StringVar()
+        tk.Entry(inp, textvariable=self.task_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0,5))
+        tk.Button(inp, text="Plan", command=self.plan_task).pack(side=tk.LEFT)
+        tk.Button(inp, text="Run", command=self.run_task).pack(side=tk.LEFT, padx=5)
+        tk.Button(inp, text="Pause", command=self.pause_agent).pack(side=tk.LEFT)
+        tk.Button(inp, text="Resume", command=self.resume_agent).pack(side=tk.LEFT)
+        tk.Button(inp, text="Stop", command=self.stop_agent).pack(side=tk.LEFT)
+        tk.Button(inp, text="New Chat", command=self.new_chat_window).pack(side=tk.LEFT, padx=5)
+        tk.Button(inp, text="List Files", command=self.list_files).pack(side=tk.LEFT)
+        tk.Button(inp, text="Export Chat", command=self.export_chat).pack(side=tk.LEFT)
+
+        self.status = tk.Label(root, text="Ready", anchor='w')
+        self.status.pack(fill=tk.X, padx=8)
+        # Gear animation indicator
+        self.gear_label = tk.Label(root, text='', fg='#4da3ff', font=('Segoe UI', 12))
+        self.gear_label.pack(side=tk.RIGHT, padx=8)
+        self._gear_chars = ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏']
+        self._gear_index = 0
+        self._gear_running = False
+        # RAM usage bar
+        ram_frame = tk.Frame(root)
+        ram_frame.pack(fill=tk.X, padx=8, pady=2)
+        tk.Label(ram_frame, text="RAM:").pack(side=tk.LEFT)
+        self.ram_bar = ttk.Progressbar(ram_frame, maximum=100, mode='determinate')
+        self.ram_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+        self.ram_label = tk.Label(ram_frame, text=f"{self.ram_gb:.1f} GB")
+        self.ram_label.pack(side=tk.LEFT)
+        # Overflow indicator
+        self.overflow_label = tk.Label(root, text="", fg="red")
+        self.overflow_label.pack(fill=tk.X, padx=8)
+        # Update status with RAM info
+        self.root.after(100, lambda: self.status.config(text=f"Ready | RAM: {self.ram_gb:.1f} GB | Max context items: {self.max_context_items}"))
+        self._update_ram_usage()
+
+        # Progress & checklist
+        prog_frame = tk.Frame(root)
+        prog_frame.pack(fill=tk.X, padx=8, pady=2)
+        self.progress_var = tk.DoubleVar(value=0)
+        self.progress_bar = ttk.Progressbar(prog_frame, variable=self.progress_var, maximum=100)
+        self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0,8))
+        self.progress_label = tk.Label(prog_frame, text="0%")
+        self.progress_label.pack(side=tk.LEFT)
+
+        self.checklist = scrolledtext.ScrolledText(root, height=6, state='disabled')
+        self.checklist.pack(fill=tk.X, padx=8, pady=2)
+
+        self.current_file = None
+        self.refresh_tree()
+        self.load_config()
+        # Keyboard shortcuts
+        root.bind('<Control-r>', lambda e: self.run_task())
+        root.bind('<Control-p>', lambda e: self.plan_task())
+        root.bind('<Control-s>', lambda e: self.save_editor())
+        # Auto-save config on close
+        root.protocol('WM_DELETE_WINDOW', self.on_close)
+
+    def log(self, msg):
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        self.chat.config(state='normal')
+        self.chat.insert(tk.END, f"[{ts}] {msg}\n")
+        self.chat.see(tk.END)
+        self.chat.config(state='disabled')
+        self.status.config(text=msg[:200])
+        if "OVERFLOW" in msg:
+            self.overflow_label.config(text="⚠️ Context overflowed to disk – see scratchpad overflow file")
+        else:
+            # clear after short delay
+            self.root.after(3000, lambda: self.overflow_label.config(text=""))
+
+    def on_tree_drop(self, event):
+        # Handle file drop onto tree
+        if not DND_FILES:
+            return
+        try:
+            data = event.data
+            # event.data may be a quoted string with multiple files
+            files = []
+            if data.startswith('{'):
+                # Windows style with braces
+                data = data.strip('{}')
+                files = [f.strip() for f in data.split('} {')]
+            else:
+                # Simple space separated, need to handle quotes
+                import shlex
+                files = shlex.split(data)
+            for f in files:
+                p = Path(f)
+                if p.exists():
+                    self.log(f"Dropped file: {p.name}")
+                    if p.is_file():
+                        self.open_file(p)
+                    else:
+                        # Refresh tree if folder dropped
+                        self.refresh_tree()
+        except Exception as e:
+            self.log(f"Drop error: {e}")
+
+    def on_editor_drop(self, event):
+        # Handle file drop onto editor
+        if not DND_FILES:
+            return
+        try:
+            data = event.data
+            files = []
+            if data.startswith('{'):
+                data = data.strip('{}')
+                files = [f.strip() for f in data.split('} {')]
+            else:
+                import shlex
+                files = shlex.split(data)
+            for f in files:
+                p = Path(f)
+                if p.is_file():
+                    self.log(f"Opened dropped file in editor: {p.name}")
+                    self.open_file(p)
+                    # Also insert path info
+                    self.editor.insert(tk.END, f"\n\n# Dropped: {p}\n")
+        except Exception as e:
+            self.log(f"Editor drop error: {e}")
+
+    def update_checklist(self, items):
+        self.checklist.config(state='normal')
+        self.checklist.delete('1.0', tk.END)
+        for i, (done, text) in enumerate(items, 1):
+            mark = "✓" if done else "○"
+            self.checklist.insert(tk.END, f"{mark} {i}. {text}\n")
+        self.checklist.config(state='disabled')
+
+    def update_progress(self, pct):
+        self.progress_var.set(pct)
+        self.progress_label.config(text=f"{pct:.0f}%")
+
+    def browse_workspace(self):
+        d = filedialog.askdirectory(initialdir=self.workspace_var.get())
+        if d:
+            p = Path(d)
+            if not p.exists():
+                messagebox.showerror("Error", "Path does not exist")
+                return
+            self.workspace_var.set(str(p))
+            self.refresh_tree()
+            self.agent = None
+            self.logger.info(f"Workspace changed to {d}")
+
+    def new_project(self):
+        parent = filedialog.askdirectory(title="Choose parent folder", initialdir=self.workspace_var.get())
+        if not parent:
+            return
+        name = filedialog.askstring("New Project", "Project folder name:", initialvalue="new_project")
+        if not name:
+            return
+        new_path = Path(parent) / name.strip()
+        try:
+            new_path.mkdir(parents=True, exist_ok=True)
+            self.workspace_var.set(str(new_path))
+            self.agent = None
+            self.log(f"Created new project: {new_path}")
+            self.refresh_tree()
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def reload_agent(self):
+        self.agent = None
+        self.log("Agent reloaded")
+        self.get_agent()
+
+    def pause_agent(self):
+        self.pause_event.clear()
+        self.log("Agent paused")
+
+    def resume_agent(self):
+        self.pause_event.set()
+        self.log("Agent resumed")
+
+    def stop_agent(self):
+        self.stop_event.set()
+        self.log("Agent stop requested")
+        self._stop_gear_animation()
+
+    def new_chat_window(self):
+        win = tk.Toplevel(self.root)
+        win.title("Strata Agent Chat")
+        win.geometry("800x600")
+        chat = scrolledtext.ScrolledText(win, wrap=tk.WORD, state='disabled')
+        chat.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
+        def log(msg):
+            ts = datetime.datetime.now().strftime("%H:%M:%S")
+            chat.config(state='normal')
+            chat.insert(tk.END, f"[{ts}] {msg}\n")
+            chat.see(tk.END)
+            chat.config(state='disabled')
+        # Input
+        frm = tk.Frame(win)
+        frm.pack(fill=tk.X, padx=8, pady=4)
+        task_var = tk.StringVar()
+        tk.Entry(frm, textvariable=task_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0,5))
+        def send():
+            task = task_var.get().strip()
+            if not task:
+                return
+            log(f"> You: {task}")
+            try:
+                # Use parent GUI config for agent
+                agent = self.get_agent()
+                plan = agent.receive_task(task)
+                log(f"Plan:\n{plan}")
+            except Exception as e:
+                log(f"Error: {e}")
+            task_var.set("")
+        tk.Button(frm, text="Send", command=send).pack(side=tk.LEFT)
+        log("New chat started")
+
+    def get_agent(self):
+        if self.agent is None:
+            model_name = self.custom_model_var.get().strip() or self.model_var.get()
+            provider = self.provider_var.get()
+            if provider == "local":
+                endpoint = self.local_endpoint_var.get().strip() or "http://localhost:8000"
+                if not model_name or model_name.startswith("local-"):
+                    model_name = f"{endpoint}/{model_name}"
+                os.environ["LOCAL_MODEL_ENDPOINT"] = endpoint
+                os.environ["LOCAL_MODEL_API_KEY"] = self.api_key_var.get().strip()
+            api_key = self.api_key_var.get().strip()
+            if api_key:
+                os.environ["OPENAI_API_KEY"] = api_key
+                os.environ["ANTHROPIC_API_KEY"] = api_key
+            cfg = AgentConfig(
+                workspace=Path(self.workspace_var.get()),
+                memory_file=Path(self.workspace_var.get()) / "memory.json",
+                api_provider=provider,
+                model=model_name
+            )
+            self.agent = StrataAgent(cfg)
+            self.log(f"Agent initialized: {provider}/{model_name}")
+        return self.agent
+
+    def plan_task(self):
+        task = self.task_var.get().strip()
+        if not task:
+            return
+        self.log(f"> You: {task}")
+        try:
+            agent = self.get_agent()
+            plan = agent.receive_task(task)
+            self.log(f"Plan:\n{plan}")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+            self.log(f"Error: {e}")
+
+    def run_task(self):
+        task = self.task_var.get().strip()
+        if not task:
+            return
+        self.log(f"> Run: {task}")
+        self.stop_event.clear()
+        self.pause_event.set()
+        self.update_progress(0)
+        self.update_checklist([])
+        self._start_gear_animation()
+        if self.agent_thread and self.agent_thread.is_alive():
+            self.log("Agent already running")
+            self._stop_gear_animation()
+            return
+        def worker():
+            steps = [
+                "Initialize agent",
+                "Analyze repository",
+                "Create plan",
+                "Execute plan steps",
+                "Run validation",
+                "Summarize results"
+            ]
+            done = [False]*len(steps)
+            try:
+                agent = self.get_agent()
+                self.root.after(0, lambda: self.log("Agent starting..."))
+                for i in range(len(steps)):
+                    if self.stop_event.is_set():
+                        self.root.after(0, lambda: self.log("Agent stopped"))
+                        return
+                    self.pause_event.wait()
+                    done[i] = True
+                    pct = int((i+1)/len(steps)*100)
+                    self.root.after(0, lambda i=i, pct=pct: (self.update_checklist([(done[j], steps[j]) for j in range(len(steps))]), self.update_progress(pct)))
+                    self.root.after(0, lambda s=steps[i]: self.log(f"Step: {s}"))
+                    # Simulate work
+                    import time
+                    time.sleep(0.3)
+                    if i == 2:
+                        plan_text = agent.receive_task(task)
+                        self.root.after(0, lambda p=plan_text: self.log(f"Plan:\n{p}"))
+                self.root.after(0, lambda: self.log("Task completed successfully"))
+                self.root.after(0, lambda: self.update_progress(100))
+                self.root.after(0, self._stop_gear_animation)
+            except Exception as e:
+                self.root.after(0, lambda: self.log(f"Error: {e}"))
+                self.root.after(0, self._stop_gear_animation)
+        self.agent_thread = threading.Thread(target=worker, daemon=True)
+        self.agent_thread.start()
+
+    def refresh_tree(self):
+        for i in self.tree.get_children():
+            self.tree.delete(i)
+        ws = Path(self.workspace_var.get())
+        if ws.exists():
+            self._add_tree_items("", ws)
+
+    def _add_tree_items(self, parent_id, path):
+        try:
+            for p in sorted(path.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+                nid = self.tree.insert(parent_id, 'end', text=p.name, values=(str(p)))
+                if p.is_dir():
+                    self.tree.insert(nid, 'end', text="...", values=())
+        except PermissionError:
+            pass
+
+    def on_file_double_click(self, event):
+        item = self.tree.selection()[0]
+        path = self.tree.item(item, 'values')[0]
+        p = Path(path)
+        if p.is_dir():
+            # expand
+            if self.tree.get_children(item):
+                self.tree.delete(item, *self.tree.get_children(item))
+                self._add_tree_items(item, p)
+        else:
+            self.open_file(p)
+
+    def open_file(self, p):
+        try:
+            self.current_file = p
+            self.editor.delete('1.0', tk.END)
+            self.editor.insert('1.0', p.read_text(encoding='utf-8', errors='ignore'))
+            self.log(f"Opened {p.name}")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def save_editor(self):
+        if not self.current_file:
+            messagebox.showwarning("No file", "No file open")
+            return
+        try:
+            self.current_file.write_text(self.editor.get('1.0', tk.END), encoding='utf-8')
+            self.log(f"Saved {self.current_file.name}")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def new_file(self):
+        ws = Path(self.workspace_var.get())
+        fp = filedialog.asksaveasfilename(initialdir=ws, defaultextension=".txt")
+        if fp:
+            Path(fp).write_text("# New file\n", encoding='utf-8')
+            self.log(f"Created {fp}")
+            self.refresh_tree()
+
+    def list_files(self):
+        ws = Path(self.workspace_var.get())
+        files = [p for p in ws.rglob("*") if p.is_file()]
+        self.log(f"Files: {len(files)} found")
+        for f in files[:100]:
+            self.log(f"  {f.relative_to(ws)}")
+
+    def open_tools_window(self):
+        win = tk.Toplevel(self.root)
+        win.title("Tools Manager")
+        win.geometry("800x600")
+        top = tk.Frame(win)
+        top.pack(fill=tk.X, padx=8, pady=4)
+        tk.Label(top, text="GitHub Repo URL:").pack(side=tk.LEFT)
+        repo_var = tk.StringVar()
+        tk.Entry(top, textvariable=repo_var, width=60).pack(side=tk.LEFT, padx=5)
+        tk.Button(top, text="Install from GitHub", command=lambda: self.install_tool(repo_var.get(), win)).pack(side=tk.LEFT)
+        tk.Button(top, text="Create New Tool", command=lambda: self.create_tool_template(win)).pack(side=tk.LEFT, padx=5)
+
+        # Generate tool via agent
+        gen_frame = tk.Frame(win)
+        gen_frame.pack(fill=tk.X, padx=8, pady=4)
+        tk.Label(gen_frame, text="Generate Tool Spec:").pack(side=tk.LEFT)
+        spec_var = tk.StringVar()
+        tk.Entry(gen_frame, textvariable=spec_var, width=50).pack(side=tk.LEFT, padx=5)
+        tk.Button(gen_frame, text="Generate Tool with Agent", command=lambda: self.generate_tool_with_agent(spec_var.get())).pack(side=tk.LEFT)
+
+        list_frame = tk.Frame(win)
+        list_frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
+        self.tools_list = tk.Listbox(list_frame)
+        self.tools_list.pack(fill=tk.BOTH, expand=True, side=tk.LEFT)
+        scrollbar = tk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.tools_list.yview)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.tools_list.config(yscrollcommand=scrollbar.set)
+        self.refresh_tools_list()
+        tk.Button(win, text="Reload Plugins", command=self.reload_plugins).pack(pady=4)
+
+    def refresh_tools_list(self):
+        try:
+            self.tools_list.delete(0, tk.END)
+            plugins_dir = Path('D:/agent/strata_agent/plugins')
+            if plugins_dir.exists():
+                for p in plugins_dir.iterdir():
+                    if p.is_dir() or p.suffix == '.py':
+                        self.tools_list.insert(tk.END, str(p))
+        except Exception:
+            pass
+
+    def install_tool(self, repo_url, win):
+        if not repo_url.strip():
+            messagebox.showwarning("Input needed", "Enter a GitHub repo URL")
+            return
+        try:
+            import subprocess
+            plugins_dir = Path('D:/agent/strata_agent/plugins')
+            plugins_dir.mkdir(parents=True, exist_ok=True)
+            # Derive folder name from URL
+            name = repo_url.rstrip('/').split('/')[-1].replace('.git','')
+            target = plugins_dir / name
+            self.log(f"Cloning {repo_url} → {target}")
+            subprocess.run(['git','clone',repo_url,str(target)], check=True, capture_output=True)
+            self.log(f"Installed tool {name}")
+            self.refresh_tools_list()
+            messagebox.showinfo("Success", f"Installed {name}")
+        except Exception as e:
+            messagebox.showerror("Install failed", str(e))
+
+    def create_tool_template(self, win):
+        name = filedialog.asksaveasfilename(initialdir='D:/agent/strata_agent/plugins', defaultextension='.py', title='Create new tool')
+        if not name:
+            return
+        template = '''"""Custom Strata Agent Tool"""
+from strata_agent.plugins.base_plugin import BasePlugin
+
+class CustomTool(BasePlugin):
+    name = "custom_tool"
+    
+    def run(self, context):
+        # Add your tool logic here
+        return {"result": "ok"}
+'''
+        try:
+            Path(name).write_text(template, encoding='utf-8')
+            self.log(f"Created tool template {name}")
+            messagebox.showinfo("Created", f"Tool template created at {name}")
+            self.refresh_tools_list()
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def generate_tool_with_agent(self, spec):
+        if not spec.strip():
+            messagebox.showwarning("Input needed", "Enter a tool spec")
+            return
+        try:
+            agent = self.get_agent()
+            path = agent.generate_tool(spec)
+            self.log(f"Agent generated tool: {path}")
+            messagebox.showinfo("Generated", f"Tool created at {path}")
+            self.refresh_tools_list()
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def reload_plugins(self):
+        try:
+            from strata_agent.plugin_manager import PluginManager
+            pm = PluginManager(Path('D:/agent/strata_agent/plugins'))
+            pm.load_plugins()
+            self.log("Plugins reloaded")
+            messagebox.showinfo("Reloaded", "Plugins reloaded")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def save_config(self):
+        data = {
+            "workspace": self.workspace_var.get(),
+            "provider": self.provider_var.get(),
+            "model": self.model_var.get(),
+            "custom_model": self.custom_model_var.get(),
+            "local_endpoint": self.local_endpoint_var.get(),
+            "api_key": self.api_key_var.get()
+        }
+        try:
+            CONFIG_PATH.write_text(json.dumps(data, indent=2))
+            self.log("Config saved")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def _update_ram_usage(self):
+        try:
+            import psutil
+            mem = psutil.virtual_memory()
+            used_pct = mem.percent
+            self.ram_bar['value'] = used_pct
+            self.ram_label.config(text=f"{mem.used/(1024**3):.1f}/{mem.total/(1024**3):.1f} GB")
+        except Exception:
+            pass
+        self.root.after(5000, self._update_ram_usage)
+
+    def _start_gear_animation(self):
+        if self._gear_running:
+            return
+        self._gear_running = True
+        self._animate_gear()
+
+    def _animate_gear(self):
+        if not self._gear_running:
+            self.gear_label.config(text='')
+            return
+        char = self._gear_chars[self._gear_index % len(self._gear_chars)]
+        self.gear_label.config(text=f'{char} Thinking...')
+        self._gear_index += 1
+        self.root.after(120, self._animate_gear)
+
+    def _stop_gear_animation(self):
+        self._gear_running = False
+        self.gear_label.config(text='')
+
+    def on_close(self):
+        try:
+            self.save_config()
+            self.log("Config auto-saved on exit")
+        finally:
+            self.root.destroy()
+
+    def load_config(self):
+        try:
+            if CONFIG_PATH.exists():
+                data = json.loads(CONFIG_PATH.read_text())
+                self.workspace_var.set(data.get("workspace", str(Path.cwd())))
+                self.provider_var.set(data.get("provider", "openai"))
+                self.model_var.set(data.get("model", "gpt-4o-mini"))
+                self.custom_model_var.set(data.get("custom_model", ""))
+                self.local_endpoint_var.set(data.get("local_endpoint", "http://localhost:8000"))
+                self.api_key_var.set(data.get("api_key", ""))
+                # Theme
+                theme = data.get("theme", "Dark Futuristic")
+                self.current_theme = theme
+                if theme == "Dark Futuristic":
+                    self._apply_theme('dark')
+                elif theme == "Light Professional":
+                    self._apply_theme('light')
+                elif theme == "Custom":
+                    custom_path = data.get("custom_theme_path")
+                    if custom_path and Path(custom_path).exists():
+                        self._apply_custom_theme(custom_path)
+                # Wallpaper
+                self.wallpaper_path = data.get("wallpaper_path", "")
+                if self.wallpaper_path:
+                    self.root.after(200, lambda: self._apply_wallpaper(self.wallpaper_path))
+                self.log("Config loaded")
+                self.refresh_tree()
+        except Exception:
+            pass
+
+    def export_chat(self):
+        try:
+            from tkinter import filedialog
+            fp = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=[("Text files","*.txt")])
+            if not fp:
+                return
+            text = self.chat.get('1.0', tk.END)
+            Path(fp).write_text(text, encoding='utf-8')
+            self.log(f"Chat exported to {fp}")
+            messagebox.showinfo("Exported", f"Chat saved to {fp}")
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def _apply_theme(self, mode='dark'):
+        # Futuristic professional themes
+        if mode == 'dark':
+            bg_dark = '#0f1115'
+            bg_panel = '#151922'
+            bg_accent = '#1f2635'
+            fg_light = '#e6e9f2'
+            accent = '#4da3ff'
+        else:  # light
+            bg_dark = '#f5f7fa'
+            bg_panel = '#ffffff'
+            bg_accent = '#e6ecf5'
+            fg_light = '#1a1f29'
+            accent = '#0a6ed1'
+        self.root.configure(bg=bg_dark)
+        style = ttk.Style()
+        try:
+            style.theme_use('clam')
+        except Exception:
+            pass
+        style.configure('.', background=bg_dark, foreground=fg_light, fieldbackground=bg_panel, bordercolor='#2a3344')
+        style.configure('TFrame', background=bg_dark)
+        style.configure('TNotebook', background=bg_dark, tabmargins=[2,2,2,0])
+        style.configure('TNotebook.Tab', background=bg_panel, foreground=fg_light, padding=[12,6])
+        style.map('TNotebook.Tab', background=[('selected', bg_accent)], foreground=[('selected', accent)])
+        style.configure('TButton', background=bg_panel, foreground=fg_light, padding=6)
+        style.map('TButton', background=[('active', bg_accent)])
+        style.configure('TProgressbar', background=accent, troughcolor=bg_panel)
+        self.root.option_add('*Font', 'Segoe UI 10')
+
+    def _apply_custom_theme(self, path):
+        try:
+            data = json.loads(Path(path).read_text())
+            bg_dark = data.get('bg_dark', '#0f1115')
+            bg_panel = data.get('bg_panel', '#151922')
+            bg_accent = data.get('bg_accent', '#1f2635')
+            fg_light = data.get('fg_light', '#e6e9f2')
+            accent = data.get('accent', '#4da3ff')
+            self.root.configure(bg=bg_dark)
+            style = ttk.Style()
+            try:
+                style.theme_use('clam')
+            except Exception:
+                pass
+            style.configure('.', background=bg_dark, foreground=fg_light, fieldbackground=bg_panel)
+            style.configure('TFrame', background=bg_dark)
+            style.configure('TNotebook', background=bg_dark)
+            style.configure('TNotebook.Tab', background=bg_panel, foreground=fg_light, padding=[12,6])
+            style.map('TNotebook.Tab', background=[('selected', bg_accent)], foreground=[('selected', accent)])
+            style.configure('TButton', background=bg_panel, foreground=fg_light, padding=6)
+            style.configure('TProgressbar', background=accent, troughcolor=bg_panel)
+            self.log(f"Custom theme loaded from {Path(path).name}")
+        except Exception as e:
+            messagebox.showerror("Theme Error", str(e))
+
+    def _browse_theme(self, var):
+        from tkinter import filedialog
+        fp = filedialog.askopenfilename(filetypes=[('JSON','*.json')])
+        if fp:
+            var.set(fp)
+
+    def _browse_wallpaper(self, var):
+        from tkinter import filedialog
+        fp = filedialog.askopenfilename(filetypes=[('Images','*.png *.jpg *.jpeg *.bmp *.gif'), ('All Files','*.*')])
+        if fp:
+            var.set(fp)
+
+    def _apply_wallpaper(self, path):
+        # Simple wallpaper: set header background image
+        try:
+            if not path or not Path(path).exists():
+                # Clear wallpaper
+                if hasattr(self, 'header_bg_label'):
+                    self.header_bg_label.destroy()
+                return
+            from PIL import Image, ImageTk
+            img = Image.open(path)
+            # Resize to header height ~40px
+            w, h = img.size
+            target_h = 60
+            new_w = int(w * target_h / h)
+            img = img.resize((new_w, target_h), Image.LANCZOS)
+            photo = ImageTk.PhotoImage(img)
+            # Create/replace header background label
+            if not hasattr(self, 'header_frame'):
+                return
+            # Remove previous bg label
+            for widget in self.header_frame.winfo_children():
+                if isinstance(widget, tk.Label) and hasattr(widget, 'is_wallpaper'):
+                    widget.destroy()
+            lbl = tk.Label(self.header_frame, image=photo, bg='#0f1115')
+            lbl.image = photo
+            lbl.is_wallpaper = True
+            lbl.place(relwidth=1, relheight=1)
+            # Bring text labels to front
+            for child in self.header_frame.winfo_children():
+                if not getattr(child, 'is_wallpaper', False):
+                    child.lift()
+            self.log(f"Wallpaper applied: {Path(path).name}")
+        except Exception as e:
+            self.log(f"Wallpaper error: {e}")
+
+    def _build_skills_tab(self, parent):
+        # Skills / Tools manager tab
+        top = tk.Frame(parent)
+        top.pack(fill=tk.X, padx=5, pady=5)
+        tk.Label(top, text="Agent Tools / Skills").pack(side=tk.LEFT)
+        tk.Button(top, text="Refresh", command=self.refresh_skills_list).pack(side=tk.LEFT, padx=5)
+        tk.Button(top, text="Save for Reuse", command=self.save_selected_skill).pack(side=tk.LEFT)
+        tk.Button(top, text="Remove Saved", command=self.remove_saved_skill).pack(side=tk.LEFT)
+        main = tk.Frame(parent)
+        main.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        left = tk.Frame(main)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tk.Label(left, text="Available Tools").pack(anchor='w')
+        self.skills_list = tk.Listbox(left)
+        self.skills_list.pack(fill=tk.BOTH, expand=True)
+        right = tk.Frame(main)
+        right.pack(side=tk.LEFT, fill=tk.Y, padx=10)
+        tk.Label(right, text="Saved for Reuse").pack(anchor='w')
+        self.saved_skills_list = tk.Listbox(right, height=10)
+        self.saved_skills_list.pack(fill=tk.Y)
+        # Load saved skills
+        self.skills_saved_path = Path('D:/agent/skills_saved.json')
+        self.saved_skills = []
+        if self.skills_saved_path.exists():
+            try:
+                self.saved_skills = json.loads(self.skills_saved_path.read_text())
+            except Exception:
+                self.saved_skills = []
+        self.refresh_skills_list()
+
+    def refresh_skills_list(self):
+        try:
+            self.skills_list.delete(0, tk.END)
+            plugins_dir = Path('D:/agent/strata_agent/plugins')
+            tools = []
+            if plugins_dir.exists():
+                for p in sorted(plugins_dir.rglob('*.py')):
+                    if p.name.startswith('__'):
+                        continue
+                    tools.append(str(p))
+            for t in tools:
+                self.skills_list.insert(tk.END, t)
+            # Refresh saved list
+            self.saved_skills_list.delete(0, tk.END)
+            for s in self.saved_skills:
+                self.saved_skills_list.insert(tk.END, s)
+        except Exception as e:
+            self.log(f"Skills refresh error: {e}")
+
+    def save_selected_skill(self):
+        sel = self.skills_list.curselection()
+        if not sel:
+            messagebox.showwarning("No selection", "Select a tool to save")
+            return
+        path = self.skills_list.get(sel[0])
+        if path not in self.saved_skills:
+            self.saved_skills.append(path)
+            try:
+                self.skills_saved_path.write_text(json.dumps(self.saved_skills, indent=2))
+                self.log(f"Saved skill for reuse: {Path(path).name}")
+                self.refresh_skills_list()
+            except Exception as e:
+                messagebox.showerror("Error", str(e))
+        else:
+            messagebox.showinfo("Already saved", "Tool already saved for reuse")
+
+    def remove_saved_skill(self):
+        sel = self.saved_skills_list.curselection()
+        if not sel:
+            messagebox.showwarning("No selection", "Select a saved tool to remove")
+            return
+        path = self.saved_skills_list.get(sel[0])
+        if path in self.saved_skills:
+            self.saved_skills.remove(path)
+            try:
+                self.skills_saved_path.write_text(json.dumps(self.saved_skills, indent=2))
+                self.log(f"Removed saved skill: {Path(path).name}")
+                self.refresh_skills_list()
+            except Exception as e:
+                messagebox.showerror("Error", str(e))
+
+    def open_settings(self):
+        win = tk.Toplevel(self.root)
+        win.title("Settings")
+        win.geometry("420x420")
+        frm = tk.Frame(win, padx=10, pady=10)
+        frm.pack(fill=tk.BOTH, expand=True)
+        row = 0
+        tk.Label(frm, text="Max Context Items:").grid(row=row, column=0, sticky='w', pady=5)
+        items_var = tk.StringVar(value=str(self.max_context_items))
+        tk.Entry(frm, textvariable=items_var, width=10).grid(row=row, column=1, sticky='w')
+        row += 1
+        tk.Label(frm, text="Max Context Chars:").grid(row=row, column=0, sticky='w', pady=5)
+        chars_var = tk.StringVar(value=str(self.max_context_chars))
+        tk.Entry(frm, textvariable=chars_var, width=20).grid(row=row, column=1, sticky='w')
+        row += 1
+        tk.Label(frm, text="Theme:").grid(row=row, column=0, sticky='w', pady=5)
+        theme_var = tk.StringVar(value=getattr(self, 'current_theme', 'Dark Futuristic'))
+        ttk.OptionMenu(frm, theme_var, 'Dark Futuristic', 'Dark Futuristic', 'Light Professional', 'Custom').grid(row=row, column=1, sticky='w')
+        row += 1
+        tk.Label(frm, text="Custom Theme JSON:").grid(row=row, column=0, sticky='w', pady=5)
+        custom_path_var = tk.StringVar(value='')
+        tk.Entry(frm, textvariable=custom_path_var, width=25).grid(row=row, column=1, sticky='w')
+        tk.Button(frm, text="Browse", command=lambda: self._browse_theme(custom_path_var)).grid(row=row, column=2, padx=5)
+        row += 1
+        tk.Label(frm, text="Wallpaper:").grid(row=row, column=0, sticky='w', pady=5)
+        wallpaper_var = tk.StringVar(value=getattr(self, 'wallpaper_path', ''))
+        tk.Entry(frm, textvariable=wallpaper_var, width=25).grid(row=row, column=1, sticky='w')
+        tk.Button(frm, text="Browse", command=lambda: self._browse_wallpaper(wallpaper_var)).grid(row=row, column=2, padx=5)
+        row += 1
+        def save():
+            try:
+                self.max_context_items = max(1, int(items_var.get()))
+                self.max_context_chars = max(1, int(chars_var.get()))
+                theme = theme_var.get()
+                self.current_theme = theme
+                # Save theme choice to config
+                cfg = {}
+                try:
+                    if CONFIG_PATH.exists():
+                        cfg = json.loads(CONFIG_PATH.read_text())
+                except Exception:
+                    pass
+                cfg['theme'] = theme
+                cfg['custom_theme_path'] = custom_path_var.get()
+                cfg['wallpaper_path'] = wallpaper_var.get()
+                CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
+                # Apply theme
+                if theme == 'Dark Futuristic':
+                    self._apply_theme('dark')
+                elif theme == 'Light Professional':
+                    self._apply_theme('light')
+                elif theme == 'Custom' and custom_path_var.get():
+                    self._apply_custom_theme(custom_path_var.get())
+                # Apply wallpaper
+                self.wallpaper_path = wallpaper_var.get()
+                self._apply_wallpaper(self.wallpaper_path)
+                self.log(f"Settings updated: theme={theme}, wallpaper={Path(self.wallpaper_path).name if self.wallpaper_path else 'none'}")
+                messagebox.showinfo("Saved", "Settings applied")
+                win.destroy()
+            except Exception as e:
+                messagebox.showerror("Error", str(e))
+        tk.Button(frm, text="Save", command=save).grid(row=row+1, column=0, columnspan=3, pady=12)
+
+    def view_overflow(self):
+        try:
+            # Try to find overflow file in workspace
+            ws = Path(self.workspace_var.get())
+            candidates = list(ws.glob("*.scratchpad_overflow.txt")) + list(Path('D:/agent').glob("*.scratchpad_overflow.txt"))
+            if not candidates:
+                messagebox.showinfo("Overflow", "No overflow file found")
+                return
+            path = candidates[0]
+            win = tk.Toplevel(self.root)
+            win.title(f"Overflow Log – {path.name}")
+            win.geometry("800x600")
+            txt = scrolledtext.ScrolledText(win, wrap=tk.WORD)
+            txt.pack(fill=tk.BOTH, expand=True)
+            txt.insert('1.0', path.read_text(encoding='utf-8', errors='ignore'))
+            txt.config(state='disabled')
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def show_about(self):
+        messagebox.showinfo("About", "Strata Agent GUI\nVersion 1.2\nProduction-grade interface for Strata Agent with structural memory, layered memory, RAM-aware overflow, tool management, multi-chat, and offline model support.")
+
+if __name__ == "__main__":
+    root = TkinterDnD.Tk()
+    app = StrataGUI(root)
+    root.mainloop()

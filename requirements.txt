@@ -5,3 +5,5 @@
 # Utilities
 pathlib
 dataclasses
+tkinterdnd2
+Pillow

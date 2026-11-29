@@ -24,6 +24,23 @@ class ScratchpadManager:
         # Optional persistence path for scratchpad dumps
         self._window_seen = [set() for _ in self.layers]
         self._use_compression = compressor is not None
+        # RAM-aware context limits with overflow to disk
+        try:
+            import psutil
+            avail = psutil.virtual_memory().available
+        except Exception:
+            avail = 256 * 1024 * 1024
+        # Heuristic: allow ~0.1% of RAM for in-memory context
+        max_chars = int(avail * 0.001)
+        # Minimum sensible limits
+        max_chars = max(50000, min(max_chars, 10_000_000))
+        self.max_context_chars = max_chars
+        self.max_context_items = max(50, min(500, int(max_chars / 500)))
+        # Overflow spill file
+        self._overflow_path = None
+        if self.base_path:
+            self._overflow_path = self.base_path.with_suffix('.scratchpad_overflow.txt')
+        self._overflow_enabled = True
 
     def _compress(self, text: str) -> bytes:
         if not self._use_compression:
@@ -128,7 +145,7 @@ class ScratchpadManager:
     def build_context(self, max_items: int = 100, max_layers: int = None) -> str:
         """
         Build extended context window by aggregating across layers.
-        Uses token reuse and summary compression.
+        Uses token reuse and summary compression with RAM-aware limits and overflow-to-disk.
         """
         items = []
         layers_to_scan = self.layers
@@ -146,10 +163,30 @@ class ScratchpadManager:
             if it not in seen:
                 seen.add(it)
                 deduped.append(it)
-        # Limit
-        selected = deduped[-max_items:]
+        # Apply RAM-aware limits
+        effective_max_items = min(max_items, self.max_context_items)
+        selected = deduped[-effective_max_items:]
         # Simple compression: join with separators
         context = "\n---\n".join(selected)
+        # Overflow to disk if context too large
+        if self._overflow_enabled and len(context) > self.max_context_chars:
+            # Spill excess to disk, keep top portion in memory
+            if self._overflow_path:
+                try:
+                    # Keep first N chars in memory, spill rest
+                    keep = self.max_context_chars
+                    head = context[:keep]
+                    tail = context[keep:]
+                    # Append tail to overflow file
+                    with open(self._overflow_path, 'a', encoding='utf-8') as f:
+                        f.write("\n---OVERFLOW---\n" + tail)
+                    # Return head with overflow indicator
+                    return head + f"\n\n[OVERFLOW: {len(tail)} chars spilled to disk at {self._overflow_path}]"
+                except Exception:
+                    # Fallback: truncate
+                    return context[:self.max_context_chars] + "\n\n[TRUNCATED DUE TO RAM LIMIT]"
+            else:
+                return context[:self.max_context_chars] + "\n\n[TRUNCATED DUE TO RAM LIMIT]"
         return context
 
     def stats(self) -> Dict[str, Any]:

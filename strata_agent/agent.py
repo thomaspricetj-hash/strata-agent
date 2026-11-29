@@ -122,6 +122,56 @@ class StrataAgent:
         except Exception:
             return content
 
+    def _structural_reason(self, task: str, context: str) -> str:
+        """Explicit structural reasoning using memory_system structural memory.
+        Retrieves relevant items, links them, and produces a structured reasoning trace.
+        """
+        if not self.structural_bridge:
+            return f"Structural reasoning unavailable: {task}"
+        try:
+            # Create a reasoning item
+            reasoning_text = f"Task: {task}\nContext: {context[:2000]}"
+            item_id = abs(hash(task)) % 1000000
+            # Summarize with structural memory
+            summary = self._structural_summarize(reasoning_text, item_id)
+            # Link to reasoning chapter
+            self._structural_link(item_id, chapter_id=99)
+            # Retrieve top-k related items for reasoning grounding
+            related = self.structural_bridge.retrieve(chapter_id=99, k=5)
+            reasoning = f"Structural reasoning for task '{task}':\nSummary: {summary}\nRelated items: {related}"
+            self.logger.info(f"Structural reasoning completed for task")
+            return reasoning
+        except Exception as e:
+            self.logger.warning(f"Structural reasoning failed: {e}")
+            return f"Structural reasoning fallback: {task}"
+
+    def _structural_reasoning_review(self, reasoning: str, task: str) -> str:
+        """Review structural reasoning for consistency, completeness, and safety.
+        Produces a review trace and logs issues.
+        """
+        if not self.structural_bridge:
+            return "Reasoning review unavailable"
+        try:
+            review_text = f"Review reasoning for task '{task}':\n{reasoning}"
+            review_id = abs(hash(task + "review")) % 1000000
+            review_summary = self._structural_summarize(review_text, review_id)
+            self._structural_link(review_id, chapter_id=100)
+            # Simple heuristic review checks
+            checks = []
+            if len(reasoning) < 50:
+                checks.append("Reasoning too short")
+            if "summary" not in reasoning.lower():
+                checks.append("Missing summary")
+            if checks:
+                review_summary += f"\nReview issues: {', '.join(checks)}"
+            else:
+                review_summary += "\nReview: OK"
+            self.logger.info(f"Structural reasoning review completed")
+            return review_summary
+        except Exception as e:
+            self.logger.warning(f"Reasoning review failed: {e}")
+            return "Reasoning review fallback"
+
     def receive_task(self, task: str) -> str:
         """Receive task and create plan."""
         self.logger.info(f"Receiving task: {task}")
@@ -174,6 +224,14 @@ class StrataAgent:
                 context = agent_summary
         else:
             context = agent_summary
+        # Structural reasoning step
+        structural_reasoning = self._structural_reason(task, context)
+        self.scratchpad.append(f"STRUCTURAL REASONING: {structural_reasoning}")
+        self.logger.info(f"Structural reasoning generated for task")
+        # Reasoning review step
+        reasoning_review = self._structural_reasoning_review(structural_reasoning, task)
+        self.scratchpad.append(f"STRUCTURAL REASONING REVIEW: {reasoning_review}")
+        self.logger.info(f"Structural reasoning review completed")
         # Gate model usage: only call LLM when help is needed
         need_model = not self._structural_is_simple(task) and len(context) > 200
         if need_model:
@@ -311,3 +369,44 @@ Remaining risks: Self-correction heuristics are simple; complex failures may nee
             except Exception:
                 pass
         return summary
+
+    def generate_tool(self, spec: str, name: str = None) -> Path:
+        """Generate a new plugin tool for the agent based on a spec.
+        Uses structural reasoning + LLM to create a tool file in plugins/.
+        """
+        from pathlib import Path
+        plugins_dir = Path(__file__).parent / "plugins"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        tool_name = name or f"tool_{abs(hash(spec)) % 10000}"
+        tool_path = plugins_dir / f"{tool_name}.py"
+        # Structural reasoning about the tool spec
+        reasoning = self._structural_reason(f"Create tool for {spec}", spec)
+        # Generate tool code via LLM if available
+        try:
+            prompt = f"Create a Strata Agent plugin Python file for spec: {spec}\nUse BasePlugin class.\nReasoning: {reasoning}"
+            # Try LLM generation
+            if hasattr(self.llm, 'generate_code'):
+                code = self.llm.generate_code(prompt)
+            else:
+                # Fallback template
+                code = f'''"""Auto-generated tool for spec: {spec}"""
+from strata_agent.plugins.base_plugin import BasePlugin
+
+class {tool_name.title().replace("_", "")}(BasePlugin):
+    name = "{tool_name}"
+    
+    def run(self, context):
+        # Spec: {spec}
+        # Reasoning: {reasoning[:500]}
+        return {{"result": "ok", "spec": "{spec}"}}
+'''
+        except Exception as e:
+            code = f'# Failed to generate tool: {e}\n'
+        tool_path.write_text(code, encoding='utf-8')
+        self.logger.info(f"Generated tool {tool_path}")
+        # Reload plugins
+        try:
+            self.plugin_manager.load_plugins()
+        except Exception:
+            pass
+        return tool_path

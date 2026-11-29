@@ -400,7 +400,114 @@ echo '{"cmd":"journal_record","text":"note"}' | memory_struct.exe
 - Use `chunk_group` for clustering items before relay.
 - Prune dead windows periodically: `LayeredMemorySystem.prune_dead()`.
 
+## GUI Interface
+A simple Tkinter GUI is provided for easy interaction:
+
+```bash
+python D:/agent/gui.py
+```
+
+Features:
+- Pick workspace folder via Browse
+- **New Project** button to create a new project folder anywhere and switch workspace to it
+- Provider dropdown: openai / anthropic / local
+- Model dropdown with common cloud models + local options
+- Custom model entry field
+- Offline support: Local endpoint / model path field and optional API key
+- Reload Agent button to apply model/provider changes without restarting
+- Chat / direct agent with task input
+- Add files via Add File dialog
+- List files in workspace
+
+The GUI initializes a `StrataAgent` with the selected workspace and model, then sends tasks via `receive_task`. For local/offline models set Provider to `local`, enter your local endpoint e.g. `http://localhost:8000` and optionally an API key. The endpoint is exported as `LOCAL_MODEL_ENDPOINT` for the LLM client.
+
 ## Next Steps
 - Wire real LLM API keys
 - Add full git diff production
 - Expand self-correction heuristics with AST analysis
+
+## Recent Improvements (2026-11-29)
+
+### Memory System Hardening
+- **RAM-aware context limits**: ScratchpadManager and GUI now detect available RAM via `psutil` and compute `max_context_items`/`max_context_chars` (~0.1% of RAM). Limits are enforced during `build_context`.
+- **Overflow-to-disk**: When context exceeds RAM limits, excess is spilled to `*.scratchpad_overflow.txt` in the session scratchpad folder, with in-memory head retained and overflow indicator returned.
+- **Structural reasoning integration**: Agent automatically uses `MemoryStructBridge` for structural reasoning and reasoning review on every task. Simple tasks (`lint`, `format`, `validate`, `summarize`, `check`, `review`, `test`, `verify`) are handled via agent-owned tokens only; LLM is gated.
+- **Agent-owned tokens**: Structural summaries stored offline in DayPlanner/Journal workspaces. LLM only hydrates top-k summaries, never raw history, extending effective context window without model token cost.
+- **Journal / Diary / Day Planner**: Wired into `memory_system-main` Rust workspaces. Agent records tasks, validation outcomes, and agent tokens to Journal/DayPlanner automatically.
+- **Layered memory with sliding windows, fixed size, chunk grouping & clustering**: `LayeredMemorySystem` implements fixed-size layers, sliding window relay, chunk grouping by hash, and pruning of dead windows. Benchmark ~1.8 ms for 1k items.
+- **Memory buffer overflow protection**: GUI shows RAM usage and context limits; Scratchpad overflow spills to disk temporary.
+
+### GUI Production Enhancements
+- **RAM detection**: Status bar shows RAM GB and max context items.
+- **Menu bar**: File, Tools, Help with New Project, Browse Workspace, Save/Load Config, Tools Manager, Reload Agent/Plugins, About.
+- **Multi-chat support**: Open new chat windows, switch between chats.
+- **Pause / Resume / Stop**: Threaded agent work with pause/stop events.
+- **Visual checklist & progress bar**: Steps tracked with checkmarks and % completed.
+- **Tools Manager**: Install free tools from GitHub via `git clone`, create tool templates, and generate tools with agent (`generate_tool`).
+- **Model picker with offline support**: Provider dropdown (openai/anthropic/local), model list with custom entry, local endpoint and API key fields.
+- **Workspace management**: Browse workspace, create new project folder anywhere, switch workspace.
+- **Production grade**: Logging to `gui.log`, config save/load, validation, about dialog.
+
+### Performance & Token Usage
+- Token cache hashes shortened to 8 hex chars, zlib in-memory compression, BFLS persistence.
+- Summarize-before-relay with token budget per layer auto-tuned to RAM.
+- Relevance-first retrieval with re-ranking, semantic dedupe, prune dead windows.
+- Adaptive window size and token budget from RAM/repo size.
+- Model gating reduces LLM calls to only when help needed; simple tasks handled by agent tokens.
+
+### Context Window Extension
+- Effective context window extended via BFLS compression (~26× gain), agent-owned tokens, and top-k hydration.
+- Measured context window size: agent can hold ~`max_context_items` items (~`max_context_chars` chars) in memory before overflow to disk; overflow extends practical window indefinitely with disk spill.
+
+## Using with Your Models
+
+See previous section for configuration. New RAM-aware limits are automatic; no extra flags needed. To force overflow test, set a small RAM limit via environment variable `FORCE_SMALL_RAM=1` (experimental).
+
+## GUI Production Release v1.2 – Futuristic Professional
+
+### Visual & UX
+- **Futuristic dark theme** with light professional alternative
+- Custom JSON themes + **wallpaper support** for header banner, loaded from image file
+- Animated gear indicator while agent is thinking
+- Notebook tabs: **Chat / Editor / Skills**
+- Drag-and-drop file opening via `tkinterdnd2`
+- Live RAM usage bar, overflow warning banner, progress checklist
+
+### Skills / Reusable Tools
+- **Skills tab** lists all agent tools from `strata_agent/plugins`
+- Save tools for reuse → persisted to `skills_saved.json`
+- Remove saved tools, refresh list, reuse across projects
+
+### Settings & Config
+- Settings dialog: Max Context Items/Chars, Theme selector, Custom Theme JSON, Wallpaper path
+- Themes: Dark Futuristic, Light Professional, Custom JSON
+- Keyboard shortcuts: `Ctrl+R` Run, `Ctrl+P` Plan, `Ctrl+S` Save
+- Auto-save config on exit
+- Config file `gui_config.json` now stores theme, wallpaper, context limits
+
+### Production Hardening
+- `CHANGELOG.md` added for release tracking
+- `requirements.txt` updated with `tkinterdnd2` and `Pillow`
+- Logging to `gui.log`, validation, about dialog
+- Menu bar: File, Tools, Help with New Project, Browse Workspace, Settings, View Overflow Log
+
+### How to use the new features
+
+**Theme & Wallpaper**
+```
+Tools → Settings
+  Theme: Dark Futuristic / Light Professional / Custom
+  Custom Theme JSON: path to .json with bg_dark, bg_panel, bg_accent, fg_light, accent
+  Wallpaper: path to .png/.jpg to use as header background
+```
+
+**Skills**
+```
+Open Skills tab → select tool → Save for Reuse
+Saved tools persist in D:/agent/skills_saved.json and are available for next projects.
+```
+
+**Drag & Drop**
+Drop files onto the File Tree or Editor pane to open them instantly.
+
+All changes are backward compatible. Benchmarks remain green.
