@@ -4,8 +4,12 @@ More usage = better performance via adaptive weights, caching, and code micro-op
 """
 from pathlib import Path
 import json, time, threading
-from collections import defaultdict, deque
+from collections import defaultdict
 import hashlib
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 USAGE_DB = Path("D:/agent/data/skill_usage.json")
 CACHE_DIR = Path("D:/agent/skill_cache")
@@ -26,7 +30,7 @@ class SkillSelfImprover:
                 self.usage = defaultdict(lambda: {"calls":0,"success":0,"latency_sum":0.0,"last_result":None}, loaded_usage)
                 self.weights = defaultdict(lambda:1.0, data.get('weights', {}))
             except Exception:
-                pass
+                logger.debug("SkillSelfImprover usage load failed", exc_info=True)
 
     def _save(self):
         with self.lock:
@@ -78,7 +82,7 @@ class SkillSelfImprover:
         try:
             opt_file.write_text(json.dumps(opt), encoding='utf-8')
         except Exception:
-            pass
+            logger.debug(f"SkillSelfImprover opt persist failed for {skill_id}", exc_info=True)
 
     def get_weight(self, skill_id: str) -> float:
         return float(self.weights.get(skill_id,1.0))

@@ -4,7 +4,9 @@ Memory compaction, predictive prefetch, skill versioning, context optimization.
 """
 from pathlib import Path
 import json, time, hashlib
-from collections import deque
+import logging
+
+logger = logging.getLogger(__name__)
 
 COMPACTION_DB = Path("D:/agent/memory_compaction.json")
 PREFETCH_CACHE = Path("D:/agent/prefetch_cache.json")
@@ -17,7 +19,8 @@ class MemoryCompactor:
         if COMPACTION_DB.exists():
             try:
                 return json.loads(COMPACTION_DB.read_text())
-            except:
+            except Exception:
+                logger.debug("MemoryCompactor load failed", exc_info=True)
                 return {"compacted": []}
         return {"compacted": []}
     
@@ -43,7 +46,8 @@ class PredictivePrefetcher:
         if PREFETCH_CACHE.exists():
             try:
                 return json.loads(PREFETCH_CACHE.read_text())
-            except:
+            except Exception:
+                logger.debug("PredictivePrefetcher load failed", exc_info=True)
                 return {}
         return {}
     

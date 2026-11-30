@@ -1,10 +1,13 @@
 """Multi-layered token cache with fixed-size layers and sliding window relay."""
 import hashlib
+import logging
 import zlib
 import pickle
 from collections import deque
 from typing import Dict, List, Optional
 from .gpu_accelerator import get_accelerator
+
+logger = logging.getLogger(__name__)
 
 class LayeredTokenCache:
     def __init__(self, layer_size: int = 10):
@@ -153,9 +156,9 @@ class LayeredTokenCache:
                     from .bfls_compressor import BFLSCompressor
                     # This is a simplified path; real use would call compressor.decompress
                     # Fallback to pickle
-                    pass
+                    logger.debug("LayeredTokenCache BFLS decompress attempt failed", exc_info=True)
             except Exception:
-                pass
+                logger.debug("LayeredTokenCache BFLS load failed", exc_info=True)
         try:
             data = pickle.loads(data_bytes)
             self._store = data.get('store', {})

@@ -7,6 +7,11 @@ from .layered_memory import LayeredMemory
 from .index import MultiLayeredIndex
 from .layered_token_cache import LayeredTokenCache
 
+import logging
+
+logger = logging.getLogger(__name__)
+
+
 class StepArchive:
     def __init__(self, archive_path: Path, bfls_exe_path: Path, layer_size: int = 50):
         self.base_path = Path(archive_path)
@@ -70,7 +75,7 @@ class StepArchive:
                 if isinstance(payload, dict):
                     steps.append(payload)
             except Exception:
-                pass
+                logger.debug("StepArchive list_steps failed", exc_info=True)
         return steps
     
     def search_steps(self, query: str) -> List[Dict[str, Any]]:
@@ -87,7 +92,7 @@ class StepArchive:
                         results.append(payload)
                         break
                 except Exception:
-                    pass
+                    logger.debug("StepArchive search_steps lookup failed", exc_info=True)
         if not results:
             q = query.lower()
             for task_str in self.memory.get_all_tasks():
@@ -98,7 +103,7 @@ class StepArchive:
                         if any(q in t.lower() for t in payload.get('tags_raw', [])):
                             results.append(payload)
                 except Exception:
-                    pass
+                    logger.debug("StepArchive search_steps fallback failed", exc_info=True)
         return results
     
     def get_recent(self, n: int = 10) -> List[Dict[str, Any]]:
@@ -110,5 +115,5 @@ class StepArchive:
                 if isinstance(payload, dict) and payload.get('id') in recent_ids:
                     recent.append(payload)
             except Exception:
-                pass
+                logger.debug("StepArchive get_recent failed", exc_info=True)
         return recent[-n:]

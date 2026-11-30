@@ -1,5 +1,9 @@
 """Code search tools."""
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
 
 class SearchTools:
     @staticmethod
@@ -11,6 +15,7 @@ class SearchTools:
                     content = file_path.read_text(encoding="utf-8", errors="ignore")
                     if term.lower() in content.lower():
                         results.append(str(file_path))
-                except:
+                except Exception:
+                    logger.debug(f"SearchTools search failed for {file_path}", exc_info=True)
                     continue
         return results

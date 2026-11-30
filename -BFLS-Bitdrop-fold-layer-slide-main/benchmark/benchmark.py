@@ -2,7 +2,10 @@ import subprocess
 import os
 import sys
 import time
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 BFLS = r"bfls\target\release\bfls.exe"
 WORK = Path("bfls")
@@ -64,8 +67,8 @@ for name in files:
     for f in [out_bfls, gz, zst, bro]:
         try:
             f.unlink()
-        except:
-            pass
+        except Exception:
+            logger.debug("BFLS benchmark cleanup failed", exc_info=True)
 
 print(f"{'File':20} {'Orig':>10} {'BFLS':>10} {'BFLS%':>8} {'BFLS ms':>9} {'Gzip':>10} {'Gzip%':>8} {'Zstd':>10} {'Zstd%':>8}")
 for r in results:

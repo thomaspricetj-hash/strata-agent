@@ -2,7 +2,7 @@
 
 ## Quick Start
 - `launch.bat` - One-click start for non-technical users
-- `launchers/` - All launcher scripts and simple GUIs
+- `launchers/` - All launcher scripts and helpers
 - `docs/USER_GUIDE.md` - Plain English guide, no terminal needed
 
 ## Core Code
@@ -20,7 +20,6 @@
 
 ## Launchers & Helpers
 - `launchers/launch_gui.py` - Auto-config launcher
-- `launchers/simple_gui.py` - Ultra simple GUI
 - `launchers/setup_first_time.bat` - First time setup
 
 ## Memory System

@@ -1,25 +1,45 @@
-"""Run basic tests."""
+"""Run the agent test suites."""
+import importlib
+import pathlib
 import sys
-sys.path.insert(0, ".")
-from pathlib import Path
+import traceback
 
-def run():
-    tests = [
-        "tests.test_file_tools",
-        "tests.test_memory",
-    ]
-    import importlib
-    for t in tests:
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+TEST_DIR = pathlib.Path(__file__).resolve().parent.parent / "tests"
+TEST_MODULES = sorted(
+    f"tests.{p.stem}"
+    for p in TEST_DIR.glob("test_*.py")
+    if p.suffix == ".py" and p.stem != "test_structural"
+)
+
+
+def run() -> int:
+    failures = 0
+    for module_name in TEST_MODULES:
         try:
-            mod = importlib.import_module(t)
-            # Run functions starting with test_
-            for name in dir(mod):
-                if name.startswith("test_"):
-                    getattr(mod, name)()
-            print(f"OK {t}")
+            module = importlib.import_module(module_name)
         except Exception as e:
-            print(f"FAIL {t}: {e}")
-            return 1
+            print(f"FAIL {module_name}: {e}")
+            failures += 1
+            continue
+        for name in sorted(dir(module)):
+            if not name.startswith("test_"):
+                continue
+            func = getattr(module, name)
+            if not callable(func):
+                continue
+            try:
+                func()
+            except Exception as e:
+                failures += 1
+                print(f"FAIL {module_name}.{name}: {e}")
+                traceback.print_exc()
+            else:
+                print(f"OK {module_name}.{name}")
+    if failures:
+        print(f"{failures} test(s) failed")
+        return 1
     print("All tests passed")
     return 0
 

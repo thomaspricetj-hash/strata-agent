@@ -1,7 +1,7 @@
 """AST-based code analysis for Python."""
 import ast
 from pathlib import Path
-from typing import List, Dict
+from typing import Dict
 
 class ASTAnalyzer:
     def __init__(self):

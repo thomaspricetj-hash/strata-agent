@@ -1,7 +1,10 @@
 """Compressed code cache for faster reading/writing."""
+import logging
 from pathlib import Path
 from typing import Optional
 from .bfls_compressor import BFLSCompressor
+
+logger = logging.getLogger(__name__)
 
 class CompressedCodeCache:
     def __init__(self, bfls_exe_path: Path):
@@ -17,7 +20,7 @@ class CompressedCodeCache:
             if cached and cached[0] == mtime:
                 return cached[1]
         except Exception:
-            pass
+            logger.debug("CompressedCodeCache in-memory read failed", exc_info=True)
         # Try compressed version
         bfls_path = path.with_suffix(path.suffix + '.bfls')
         if self.compressor and bfls_path.exists():
@@ -32,7 +35,7 @@ class CompressedCodeCache:
                     self._cache[str(path)] = (mtime, content)
                     return content
             except Exception:
-                pass
+                logger.debug("CompressedCodeCache compressed read failed", exc_info=True)
         # Fallback plain read
         try:
             content = path.read_text(encoding='utf-8')
@@ -61,13 +64,13 @@ class CompressedCodeCache:
                     # Optionally remove plain file to save disk, keep decompressed on read
                     # path.unlink(missing_ok=True)
             except Exception:
-                pass
+                logger.debug("CompressedCodeCache compressed write failed", exc_info=True)
         # Update cache
         try:
             mtime = path.stat().st_mtime
             self._cache[str(path)] = (mtime, content)
         except Exception:
-            pass
+            logger.debug("CompressedCodeCache cache update failed", exc_info=True)
         return True
     
     def clear(self):

@@ -1,7 +1,10 @@
 """Compressed I/O utilities using BFLS."""
+import logging
 from pathlib import Path
 from typing import Optional
 from .bfls_compressor import BFLSCompressor
+
+logger = logging.getLogger(__name__)
 
 class CompressedIO:
     def __init__(self, bfls_exe: Optional[Path] = None):
@@ -14,7 +17,7 @@ class CompressedIO:
                 self.compressor = MemorySystemCompressor(mem_bin)
                 return
         except Exception:
-            pass
+            logger.debug("CompressedIO memory-system compressor init failed", exc_info=True)
         if bfls_exe and Path(bfls_exe).exists():
             self.compressor = BFLSCompressor(Path(bfls_exe))
     

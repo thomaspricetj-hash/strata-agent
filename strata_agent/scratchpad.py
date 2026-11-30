@@ -6,6 +6,10 @@ from .layered_token_cache import LayeredTokenCache
 from .bfls_compressor import BFLSCompressor
 import hashlib
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 def _hash_item(item: str) -> str:
     return hashlib.sha256(item.encode()).hexdigest()[:16]
 
@@ -62,7 +66,7 @@ class ScratchpadManager:
                 if dec:
                     return dec
             except Exception:
-                pass
+                logger.debug("Scratchpad decompression failed", exc_info=True)
             # Fallback
             return data.decode('utf-8', errors='ignore')
         return str(data)

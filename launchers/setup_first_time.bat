@@ -5,7 +5,7 @@ if not exist "%USERPROFILE%\Desktop\StrataProjects" mkdir "%USERPROFILE%\Desktop
 echo Workspace created at %USERPROFILE%\Desktop\StrataProjects
 echo.
 echo Creating config with default workspace...
-echo {\"workspace\":\"%USERPROFILE%\\Desktop\\StrataProjects\",\"provider\":\"openai\",\"model\":\"gpt-4o-mini\",\"theme\":\"Dark Futuristic\",\"simple_mode\":true} > D:\agent\gui_config.json
+echo {\"workspace\":\"%USERPROFILE%\\Desktop\\StrataProjects\",\"provider\":\"local\",\"model\":\"strata-local\",\"theme\":\"Dark Futuristic\"} > D:\agent\gui_config.json
 echo Config created.
 echo.
 echo You can now double-click launch.bat

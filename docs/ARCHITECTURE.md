@@ -53,7 +53,7 @@ The agent can:
 - Self-correction: SelfCorrector with validation loop, failure parsing, heuristic correction
 
 ### Phase 4 - Production Integration ✓
-- LLM integration: LLMClient stub for Strata/OpenAI compatible APIs, plan_task, generate_code
+- LLM integration: LLMClient for Strata/OpenAI-compatible APIs, plan_task, generate_code
 - Git integration: GitTools for status, diff, log
 - Memory search: search_memory for tasks/decisions/changes
 - Enhanced agent loop with git status/diff and LLM planning

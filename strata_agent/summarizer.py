@@ -1,7 +1,11 @@
 """Production-grade summarizer with cheap-model fallback and token budgeting."""
 
 from typing import Optional
-from pathlib import Path
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class Summarizer:
     def __init__(self, model: Optional[str] = None, provider: str = "claude", token_budget: int = 512):
@@ -49,7 +53,7 @@ class Summarizer:
                     if summary and self._estimate_tokens(summary) <= self.token_budget * 1.5:
                         return summary
                 except Exception:
-                    pass
+                    logger.debug("Summarizer LLM summarize failed", exc_info=True)
             # Fallback heuristic
             return self._truncate_to_budget(text, self.token_budget)
         # Too long, summarize aggressively
@@ -62,5 +66,5 @@ class Summarizer:
                 summary = self._llm.complete(prompt, system="You are a concise summarizer.")
                 return summary if summary else self._truncate_to_budget(text, self.token_budget)
             except Exception:
-                pass
+                logger.debug("Summarizer LLM condense failed", exc_info=True)
         return self._truncate_to_budget(text, self.token_budget)

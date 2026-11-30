@@ -1,4 +1,5 @@
 """Layered agent architecture with fixed-size layers and sliding window relay."""
+import logging
 from pathlib import Path
 from collections import deque
 from typing import List, Dict, Any
@@ -7,6 +8,8 @@ from .config import AgentConfig
 from .agent import StrataAgent
 from .layered_token_cache import LayeredTokenCache
 from .index import MultiLayeredIndex
+
+logger = logging.getLogger(__name__)
 
 class LayeredAgent:
     _layer_estimate_cache = {}
@@ -68,7 +71,7 @@ class LayeredAgent:
                     compressor = BFLSCompressor(bfls_path)
                 self.token_cache.load_from_file(self.token_cache_file, compressor)
             except Exception:
-                pass
+                logger.debug("LayeredAgent token cache load failed", exc_info=True)
         
         for i in range(num_layers):
             # Each layer gets its own memory file
@@ -97,7 +100,7 @@ class LayeredAgent:
                 item_id = abs(hash(message)) % 1000000
                 summary = agent._structural_summarize(summary, item_id)
             except Exception:
-                pass
+                logger.debug("LayeredAgent relay summarize failed", exc_info=True)
         # Semantic dedupe: skip if similar to existing window entries
         from difflib import SequenceMatcher
         if layer_idx < len(self.windows):
@@ -110,7 +113,7 @@ class LayeredAgent:
                         try:
                             self.adviser.relay_up(layer_idx, summary)
                         except Exception:
-                            pass
+                            logger.debug("LayeredAgent adviser relay_up failed", exc_info=True)
                     return
         # Store raw for fallback and summary for fast path
         raw_h = self.token_cache.store(message)
@@ -122,7 +125,7 @@ class LayeredAgent:
             try:
                 self.adviser.relay_up(layer_idx, summary)
             except Exception:
-                pass
+                logger.debug("LayeredAgent adviser relay_up failed", exc_info=True)
     
     def relay_down(self, layer_idx: int) -> str:
         """Get latest context from layer below via sliding window with token reuse."""
@@ -140,7 +143,7 @@ class LayeredAgent:
                 if adviser_ctx:
                     texts.append(f"Adviser context:\n{adviser_ctx}")
             except Exception:
-                pass
+                logger.debug("LayeredAgent adviser relay_down failed", exc_info=True)
         return "\n".join(texts)
 
     def get_relevant_context(self, query: str, max_items: int = 5) -> str:
@@ -239,11 +242,11 @@ class LayeredAgent:
                         try:
                             total_bytes += p.stat().st_size
                         except Exception:
-                            pass
+                            logger.debug("LayeredAgent layer-size estimate failed", exc_info=True)
                     if file_count > 10000:
                         break
         except Exception:
-            pass
+            logger.debug("LayeredAgent layer estimate failed", exc_info=True)
 
         # Heuristics
         mem_gb = max(0.1, avail_bytes / (1024**3))
@@ -293,7 +296,7 @@ class LayeredAgent:
             doc_id = hashlib.sha256(bottom_plan.encode()).hexdigest()[:8]
             self.index.index_document(doc_id, bottom_plan, {"type": "plan", "layer": 0})
         except Exception:
-            pass
+            logger.debug("LayeredAgent plan index failed", exc_info=True)
         
         # Relay summary up
         summary = f"Layer 0 processed task: {task[:100]}"
@@ -329,7 +332,7 @@ class LayeredAgent:
                 doc_id = hashlib.sha256(plan.encode()).hexdigest()[:8]
                 self.index.index_document(doc_id, plan, {"type": "plan", "layer": i})
             except Exception:
-                pass
+                logger.debug("LayeredAgent layer plan index failed", exc_info=True)
             layer_summary = f"Layer {i} processed with context"
             self.relay_up(i, layer_summary)
 
@@ -417,7 +420,7 @@ class LayeredAgent:
                     compressor = BFLSCompressor(bfls_path)
                 self.token_cache.save_to_file(self.token_cache_file, compressor)
             except Exception:
-                pass
+                logger.debug("LayeredAgent token cache shutdown save failed", exc_info=True)
 
     def get_layer_status(self) -> List[Dict[str, Any]]:
         status = []

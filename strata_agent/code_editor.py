@@ -1,7 +1,10 @@
 """Autonomous code editing."""
+import logging
 from pathlib import Path
-from typing import List, Tuple
+from typing import List
 import os
+
+logger = logging.getLogger(__name__)
 from concurrent.futures import ThreadPoolExecutor
 from .tools.file_tools import FileTools
 try:
@@ -28,7 +31,7 @@ class CodeEditor:
                         new_content = content.replace(old_text, new_text)
                         self.code_cache.write(file_path, new_content)
             except Exception:
-                pass
+                logger.debug("CodeEditor cache update failed", exc_info=True)
             self.changes.append({
                 "file": str(file_path),
                 "old": old_text,

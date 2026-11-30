@@ -72,7 +72,7 @@ Plug-and-play options:
 - Self-correction: SelfCorrector with validation loop and heuristic fixes
 
 ## Phase 4 Complete ✓
-- LLM integration: LLMClient stub for Strata/OpenAI APIs, plan_task, generate_code
+- LLM integration: LLMClient for Strata/OpenAI-compatible APIs, plan_task, generate_code
 - Git integration: GitTools for status, diff, log
 - Memory search: search_memory for tasks/decisions/changes
 - Agent loop enhanced with git status/diff and LLM planning
@@ -829,12 +829,11 @@ All improvements made to Strata Agent:
 
 ### Non-Technical / Zero-Terminal Usage
 - **One-click launch**: `launch.bat` double-click to start GUI, no terminal needed
-- **First-run onboarding wizard**: guided 3-step setup for workspace, model, and simple mode
+- **First-run onboarding wizard**: guided setup for workspace and model
 - **Quick Actions bar**: one-click buttons Explain File, Find Bugs, Create Test, Summarize – no typing required
-- **Simple Mode GUI**: `simple_gui.py` ultra-minimal chat window with 3 big buttons for absolute beginners
 - **Desktop helpers**: `create_desktop_shortcut.bat` and `setup_first_time.bat` to create Desktop shortcut and default workspace
 - **USER_GUIDE.md**: plain-English guide for users who never use a terminal
-- Auto-config creation, simple_mode default, tooltips and guided tips built into onboarding
+- Auto-config creation, tooltips and guided tips built into onboarding
 
 All features are production grade, fully integrated, tested, and benchmarked.
 
@@ -842,7 +841,7 @@ All features are production grade, fully integrated, tested, and benchmarked.
 
 For easier navigation:
 - `launch.bat` - One-click start at root
-- `launchers/` - `launch_gui.py`, `simple_gui.py`, `setup_first_time.bat`
+- `launchers/` - `launch_gui.py`, `setup_first_time.bat`
 - `docs/` - `USER_GUIDE.md`, `ARCHITECTURE.md`, `STRATA.md`, `CHANGELOG.md`, etc.
 - `strata_agent/` - Core agent code
 - `memory_system-main/` - Rust memory system

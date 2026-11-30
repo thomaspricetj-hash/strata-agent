@@ -16,10 +16,9 @@ def main():
     if not config_path.exists():
         default_config = {
             "workspace": str(base),
-            "provider": "openai",
-            "model": "gpt-4o-mini",
+            "provider": "local",
+            "model": "strata-local",
             "theme": "Dark Futuristic",
-            "simple_mode": True,
             "wallpaper": ""
         }
         import json

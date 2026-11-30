@@ -1,6 +1,6 @@
 """Token reuse cache to avoid duplication across agents."""
 import hashlib
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 class TokenCache:
     def __init__(self):

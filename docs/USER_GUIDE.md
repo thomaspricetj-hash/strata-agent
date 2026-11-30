@@ -24,10 +24,6 @@ This guide is for people who never use a computer terminal.
 - Press Enter or click Run
 - The agent will respond in the Chat tab
 
-### Simple Mode
-- Run `simple_gui.py` for an ultra-simple window with just chat and 3 big buttons
-- Perfect for beginners
-
 ### Work with Files
 - **Drag and drop** files onto the window to open them
 - Use the File Tree on left to browse folders

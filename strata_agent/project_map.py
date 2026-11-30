@@ -3,7 +3,12 @@ from pathlib import Path
 from typing import Dict, List, Set, Any
 import json
 import ast
-from collections import defaultdict, deque
+from collections import defaultdict
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class FileNode:
     def __init__(self, path: Path):
@@ -45,7 +50,7 @@ class ProjectMap:
                 try:
                     node.size = p.stat().st_size
                 except Exception:
-                    pass
+                    logger.debug(f"ProjectMap file size failed for {p}", exc_info=True)
                 self.nodes[p] = node
                 # Module grouping by top-level folder
                 parts = p.relative_to(self.workspace).parts

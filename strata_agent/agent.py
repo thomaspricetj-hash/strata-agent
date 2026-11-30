@@ -137,7 +137,7 @@ class StrataAgent:
             try:
                 self.structural_bridge.link_to_chapter(item_id, chapter_id)
             except Exception:
-                pass
+                self.logger.debug("Structural chapter link failed", exc_info=True)
 
     def _make_agent_tokens(self, content: str, key: str) -> str:
         # Generate agent-owned tokens via structural summarisation, not model tokens
@@ -205,6 +205,14 @@ class StrataAgent:
     def _auto_route_skills(self, task: str) -> str | None:
         """Auto-route task to skills plugin using multi-layered skill index with blending."""
         import time
+        task_lower = task.lower().strip()
+        task_tokens = task_lower.split()
+        first_word = task_tokens[0] if task_tokens else ""
+        broad_verbs = ("build", "make", "develop", "design", "write")
+        if first_word in broad_verbs and len(task_tokens) < 14:
+            # Broad build/creation intent without a specific scoped target should
+            # fall through to the agent planning/execution path instead of a single skill.
+            return None
         try:
             from .plugins.skills_plugin import SkillsPlugin
             from .skill_blender import SkillBlender
@@ -381,7 +389,7 @@ class StrataAgent:
                 today = datetime.date.today().isoformat()
                 self.structural_bridge.day_add(today, f"Task: {task}")
             except Exception:
-                pass
+                self.logger.debug("Task journal/day-planner record failed", exc_info=True)
         # Analyze repo before planning
         snapshot = self.repo_analyzer.analyze_structure()
         self.memory.snapshot_repo(snapshot)
@@ -403,7 +411,7 @@ class StrataAgent:
                 self.structural_bridge.day_add(today, agent_summary)
                 self.structural_bridge.journal_record(f"Agent token for task: {task}")
             except Exception:
-                pass
+                self.logger.debug("Agent token journal/day-planner record failed", exc_info=True)
         # Hydrate only top-k agent tokens for LLM, never raw history
         if self.structural_bridge:
             try:
@@ -445,9 +453,7 @@ class StrataAgent:
                 plan_id = abs(hash(str(plan))) % 1000000
                 self._structural_link(plan_id, chapter_id=2)
             except Exception:
-                pass
-        # Merge LLM plan suggestions with ethical scoring
-        self._record_ethical_decision("LLM planning used", f"Generated {len(llm_plan)} steps")
+                self.logger.debug("Plan structural link failed", exc_info=True)
         # North Star check
         ns_eval = self.north_star_tracker.log_decision(f"Plan for task: {task}", context=f"steps={len(plan)}")
         self.logger.info(f"North Star alignment={ns_eval['score']:.2f} on_track={ns_eval['on_track']}")
@@ -504,7 +510,7 @@ class StrataAgent:
                 if not validation['passed']:
                     self.structural_bridge.diary_add("Self-correction exhausted; manual review may be needed.")
             except Exception:
-                pass
+                self.logger.debug("Validation journal/day-planner record failed", exc_info=True)
         if validation['passed']:
             self._record_ethical_decision("Tests passed", "Validation successful")
         else:
@@ -542,7 +548,7 @@ class StrataAgent:
                 item_id = abs(hash("execute_plan")) % 1000000
                 results_text = self._structural_summarize(results_text, item_id)
             except Exception:
-                pass
+                self.logger.debug("Execution results structural summarize failed", exc_info=True)
         return results_text
     
     def summarize_results(self, task: str, results: str) -> str:
@@ -563,7 +569,7 @@ Remaining risks: Self-correction heuristics are simple; complex failures may nee
                 item_id = abs(hash(task)) % 1000000
                 summary = self._structural_summarize(summary, item_id)
             except Exception:
-                pass
+                self.logger.debug("Final results structural summarize failed", exc_info=True)
         return summary
 
     def generate_tool(self, spec: str, name: str = None) -> Path:
@@ -604,5 +610,5 @@ class {tool_name.title().replace("_", "")}(BasePlugin):
         try:
             self.plugin_manager.load_plugins()
         except Exception:
-            pass
+            self.logger.debug("Plugin reload failed", exc_info=True)
         return tool_path

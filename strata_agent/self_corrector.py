@@ -55,25 +55,23 @@ class SelfCorrector:
                         if name in ['self', 'True', 'False', 'None']:
                             continue
                         if name not in collector.defined:
-                            # Heuristic: maybe missing import
+                            # Heuristic: flag the undefined symbol for review.
+                            # Real fixes (adding imports / defining symbols) require
+                            # human/LLM context, so we only record a precise suggestion.
                             tag_id = self.tag_manager.add_tag(
                                 str(py_file), line=lineno, col=col,
                                 message=f"Undefined name '{name}'",
                                 severity="error",
-                                suggested_fix=f"# TODO: define or import {name}"
+                                suggested_fix=f"Define symbol '{name}' or add the missing import for it"
                             )
-                            if self.tag_manager.apply_exact_edit(str(py_file), tag_id, f"# TODO: define or import {name}"):
-                                corrected = True
                     # Tag import errors from failures
                     if "ModuleNotFoundError" in failure or "ImportError" in failure:
                         tag_id = self.tag_manager.add_tag(
                             str(py_file), line=1, col=0,
                             message=failure,
                             severity="error",
-                            suggested_fix="# TODO: fix import"
+                            suggested_fix=f"Resolve import failure: {failure}"
                         )
-                        if self.tag_manager.apply_exact_edit(str(py_file), tag_id, "# TODO: fix import"):
-                            corrected = True
                     if "ERROR" in failure.upper():
                         self.tag_manager.add_tag(
                             str(py_file), line=1, col=0,

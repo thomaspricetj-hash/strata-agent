@@ -20,31 +20,33 @@ from collections import defaultdict, deque
 class ToolFactory:
     """Create production-grade tools from templates, test, and register."""
     TEMPLATES = {
-        "file_tool": """from pathlib import Path
-class {name}:
-    def run(self, path: str) -> str:
-        p = Path(path)
-        if not p.exists():
-            return f"Path not found: {path}"
-        return f"{name} processed {p} successfully"
-""",
-        "search_tool": """import re
-class {name}:
-    def run(self, root: str, pattern: str) -> list:
-        import os
-        matches = []
-        for dirpath, _, files in os.walk(root):
-            for f in files:
-                if f.endswith('.py'):
-                    fp = os.path.join(dirpath, f)
-                    try:
-                        txt = open(fp, encoding='utf-8', errors='ignore').read()
-                        if re.search(pattern, txt):
-                            matches.append(fp)
-                    except Exception:
-                        pass
-        return matches[:100]
-"""
+        "file_tool": (
+            "from pathlib import Path\n"
+            "class {name}:\n"
+            "    def run(self, path: str) -> str:\n"
+            "        p = Path(path)\n"
+            "        if not p.exists():\n"
+            "            return 'Path not found: ' + path\n"
+            "        return '{name} processed ' + str(p) + ' successfully'\n"
+        ),
+        "search_tool": (
+            "import re\n"
+            "class {name}:\n"
+            "    def run(self, root: str, pattern: str) -> list:\n"
+            "        import os\n"
+            "        matches = []\n"
+            "        for dirpath, _, files in os.walk(root):\n"
+            "            for f in files:\n"
+            "                if f.endswith('.py'):\n"
+            "                    fp = os.path.join(dirpath, f)\n"
+            "                    try:\n"
+            "                        txt = open(fp, encoding='utf-8', errors='ignore').read()\n"
+            "                        if re.search(pattern, txt):\n"
+            "                            matches.append(fp)\n"
+            "                    except Exception:\n"
+            "                        pass\n"
+            "        return matches[:100]\n"
+        ),
     }
 
     def __init__(self, tools_dir: Path = Path("D:/agent/strata_agent/tools/custom")):
@@ -101,11 +103,17 @@ class {name}:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def register_tool(self, name: str):
-        # Register in skill index if available
+    def register_tool(self, name: str, description: str = "Custom production tool") -> bool:
+        """Register a runtime-created tool so it can be looked up later.
+
+        The tool is registered in the local tool registry and, when the skill
+        index subsystem is available, in the multi-layered skill index.
+        """
+        self.registry[name] = True
         try:
             from strata_agent.skill_index import SkillIndex
-            # Dynamic registration placeholder
+            index = SkillIndex(layer_size=50)
+            index.register_skill(name, name, description, [name, "custom", "tool"], lambda *a, **k: None)
             return True
         except Exception:
             return False
@@ -172,9 +180,16 @@ class SecurityCompliance:
                 tree = ast.parse(src)
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call):
+                        unsafe = False
                         if isinstance(node.func, ast.Name):
-                            if node.func.id in ("eval", "exec", "os.system"):
-                                findings.append({"file": str(py), "issue": f"Unsafe call {node.func.id}", "line": getattr(node, "lineno", 0)})
+                            unsafe = node.func.id in ("eval", "exec", "os.system")
+                        elif isinstance(node.func, ast.Attribute):
+                            attr_name = node.func.attr
+                            base = node.func.value
+                            base_id = base.id if isinstance(base, ast.Name) else ""
+                            unsafe = attr_name in ("system", "call", "popen") and base_id in ("os", "subprocess", "sys")
+                        if unsafe:
+                            findings.append({"file": str(py), "issue": f"Unsafe call {node.func.id if isinstance(node.func, ast.Name) else node.func.attr}", "line": getattr(node, "lineno", 0)})
             except Exception:
                 continue
         return findings

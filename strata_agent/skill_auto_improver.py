@@ -6,6 +6,10 @@ from pathlib import Path
 import json, time, shutil
 from typing import Dict, Any
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 USAGE_DB = Path("D:/agent/data/skill_usage.json")
 IMPROVEMENTS_LOG = Path("D:/agent/data/skill_improvements.json")
 SKILLS_DIR = Path("D:/agent/strata_agent/plugins")
@@ -118,4 +122,4 @@ class SkillAutoImprover:
                     # In production, map skill_id to file; for now improve main plugin
                     self.improve_skill(skill_id, skill_file)
         except Exception:
-            pass
+            logger.debug("SkillAutoImprover usage load/improve failed", exc_info=True)

@@ -10,6 +10,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from pathlib import Path
 import sys, json, os, datetime, threading
+import logging
+
+logger = logging.getLogger("strata_agent.gui")
 sys.path.insert(0, 'D:/agent')
 try:
     from tkinterdnd2 import TkinterDnD, DND_FILES
@@ -25,7 +28,7 @@ CONFIG_PATH = Path('D:/agent/gui_config.json')
 class StrataGUI:
     def __init__(self, root):
         self.root = root
-        root.title("Strata Agent • Futuristic Control Panel")
+        root.title("Strata Agent - Futuristic Control Panel")
         root.geometry("1300x850")
         # Futuristic professional theme
         self._apply_theme()
@@ -119,8 +122,11 @@ class StrataGUI:
         ttk.OptionMenu(cfg, self.provider_var, "openai", "openai", "anthropic", "local").pack(side=tk.LEFT, padx=5)
         tk.Label(cfg, text="Model:").pack(side=tk.LEFT, padx=(10,0))
         self.model_var = tk.StringVar(value="gpt-4o-mini")
-        models = ["gpt-4o-mini","gpt-4o","gpt-4-turbo","claude-3-5-sonnet","claude-3-haiku","claude-3-opus","local-llama3","local-mistral"]
-        ttk.OptionMenu(cfg, self.model_var, "gpt-4o-mini", *models).pack(side=tk.LEFT, padx=5)
+        self.model_entry = tk.Entry(cfg, textvariable=self.model_var, width=35)
+        self.model_entry.pack(side=tk.LEFT, padx=5)
+        tk.Button(cfg, text="Browse Model Folder", command=self.browse_model_folder).pack(side=tk.LEFT, padx=2)
+        tk.Button(cfg, text="Refresh Models", command=self.refresh_local_models).pack(side=tk.LEFT, padx=2)
+        tk.Button(cfg, text="Start Server", command=self.start_local_server).pack(side=tk.LEFT, padx=2)
         tk.Label(cfg, text="Custom:").pack(side=tk.LEFT)
         self.custom_model_var = tk.StringVar()
         tk.Entry(cfg, textvariable=self.custom_model_var, width=20).pack(side=tk.LEFT, padx=5)
@@ -152,8 +158,12 @@ class StrataGUI:
         self.tree.bind("<Button-3>", self.on_tree_right_click)
         # Drag & drop support for file tree
         if DND_FILES:
-            self.tree.drop_target_register(DND_FILES)
-            self.tree.dnd_bind('<<Drop>>', self.on_tree_drop)
+            try:
+                self.tree.drop_target_register(DND_FILES)
+                self.tree.dnd_bind('<<Drop>>', self.on_tree_drop)
+            except Exception:
+                # DND not available with standard Tk
+                logger.debug("Tree drag-and-drop unavailable", exc_info=True)
         btns = tk.Frame(left)
         btns.pack(fill=tk.X)
         tk.Button(btns, text="Refresh", command=self.refresh_tree).pack(side=tk.LEFT, padx=2)
@@ -166,19 +176,25 @@ class StrataGUI:
         # Chat tab
         chat_tab = tk.Frame(right_nb)
         right_nb.add(chat_tab, text='Chat')
-        self.chat = scrolledtext.ScrolledText(chat_tab, wrap=tk.WORD, state='disabled')
+        self.chat = scrolledtext.ScrolledText(chat_tab, wrap=tk.WORD, state='disabled', height=20)
+        self.chat.configure(bg=self._bg_panel, fg=self._fg_light, insertbackground=self._fg_light, font=('Segoe UI', 10), relief='flat')
         self.chat.pack(fill=tk.BOTH, expand=True)
 
         # Editor tab
         editor_tab = tk.Frame(right_nb)
         right_nb.add(editor_tab, text='Editor')
         self.editor = scrolledtext.ScrolledText(editor_tab, wrap=tk.NONE)
+        self.editor.configure(bg=self._bg_panel, fg=self._fg_light, insertbackground=self._fg_light, font=('Segoe UI', 10), relief='flat')
         self.editor.pack(fill=tk.BOTH, expand=True)
         self.editor.bind('<KeyRelease>', self.on_editor_change)
         # Drag & drop support for editor
         if DND_FILES:
-            self.editor.drop_target_register(DND_FILES)
-            self.editor.dnd_bind('<<Drop>>', self.on_editor_drop)
+            try:
+                self.editor.drop_target_register(DND_FILES)
+                self.editor.dnd_bind('<<Drop>>', self.on_editor_drop)
+            except Exception:
+                # DND not available with standard Tk
+                logger.debug("Editor drag-and-drop unavailable", exc_info=True)
         editor_btns = tk.Frame(editor_tab)
         editor_btns.pack(fill=tk.X)
         tk.Button(editor_btns, text="Save", command=self.save_editor).pack(side=tk.LEFT, padx=2)
@@ -189,6 +205,7 @@ class StrataGUI:
         preview_tab = tk.Frame(right_nb)
         right_nb.add(preview_tab, text='Preview')
         self.preview_text = scrolledtext.ScrolledText(preview_tab, wrap=tk.WORD, state='disabled')
+        self.preview_text.configure(bg=self._bg_panel, fg=self._fg_light, insertbackground=self._fg_light, font=('Segoe UI', 10), relief='flat')
         self.preview_text.pack(fill=tk.BOTH, expand=True)
 
         # Skills tab
@@ -199,7 +216,8 @@ class StrataGUI:
         # Terminal tab
         terminal_tab = tk.Frame(right_nb)
         right_nb.add(terminal_tab, text='Terminal')
-        self.terminal_text = scrolledtext.ScrolledText(terminal_tab, wrap=tk.NONE, bg='black', fg='green')
+        self.terminal_text = scrolledtext.ScrolledText(terminal_tab, wrap=tk.NONE, bg='#0a0f0a', fg='#7ee787')
+        self.terminal_text.configure(font=('Consolas', 10))
         self.terminal_text.pack(fill=tk.BOTH, expand=True)
         term_btns = tk.Frame(terminal_tab)
         term_btns.pack(fill=tk.X)
@@ -211,7 +229,6 @@ class StrataGUI:
         inp.pack(fill=tk.X, padx=8, pady=4)
         self.task_var = tk.StringVar()
         tk.Entry(inp, textvariable=self.task_var).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0,5))
-        tk.Button(inp, text="Plan", command=self.plan_task).pack(side=tk.LEFT)
         tk.Button(inp, text="Run", command=self.run_task).pack(side=tk.LEFT, padx=5)
         tk.Button(inp, text="Pause", command=self.pause_agent).pack(side=tk.LEFT)
         tk.Button(inp, text="Resume", command=self.resume_agent).pack(side=tk.LEFT)
@@ -263,7 +280,6 @@ class StrataGUI:
             self.root.after(500, self.show_onboarding)
         # Keyboard shortcuts
         root.bind('<Control-r>', lambda e: self.run_task())
-        root.bind('<Control-p>', lambda e: self.plan_task())
         root.bind('<Control-s>', lambda e: self.save_editor())
         root.bind('<Control-Shift-p>', lambda e: self.show_command_palette())
         # Auto-save config on close
@@ -309,6 +325,55 @@ class StrataGUI:
                         self.refresh_tree()
         except Exception as e:
             self.log(f"Drop error: {e}")
+
+    def on_tree_right_click(self, event):
+        # Show context menu for file tree
+        iid = self.tree.identify_row(event.y)
+        if iid:
+            self.tree.selection_set(iid)
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="Refresh", command=self.refresh_tree)
+        menu.add_command(label="New File", command=self.new_file)
+        item = self.tree.selection()[0] if self.tree.selection() else None
+        if item:
+            menu.add_separator()
+            menu.add_command(label="Open", command=self.open_selected_tree_item)
+            menu.add_command(label="Copy Path", command=self.copy_tree_item_path)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.destroy()
+
+    def open_selected_tree_item(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        iid = sel[0]
+        # Get full path from tree item
+        path = self._get_tree_item_path(iid)
+        if not path:
+            return
+        p = Path(path)
+        if p.is_file():
+            self.open_file(p)
+        elif p.is_dir():
+            # Expand in tree
+            self.tree.item(iid, open=True)
+
+    def copy_tree_item_path(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        iid = sel[0]
+        path = self._get_tree_item_path(iid)
+        if path:
+            import pyperclip
+            try:
+                pyperclip.copy(path)
+                self.log(f"Copied path to clipboard: {path}")
+            except Exception:
+                # Fallback: just log
+                self.log(f"Path: {path}")
 
     def on_editor_drop(self, event):
         # Handle file drop onto editor
@@ -429,7 +494,8 @@ class StrataGUI:
 
     def get_agent(self):
         if self.agent is None:
-            model_name = self.custom_model_var.get().strip() or self.model_var.get()
+            # Use model_var for actual model identifier; custom_model_var stores full path for reference
+            model_name = self.model_var.get().strip() or self.custom_model_var.get().strip()
             provider = self.provider_var.get()
             if provider == "local":
                 endpoint = self.local_endpoint_var.get().strip() or "http://localhost:8000"
@@ -437,6 +503,9 @@ class StrataGUI:
                     model_name = f"{endpoint}/{model_name}"
                 os.environ["LOCAL_MODEL_ENDPOINT"] = endpoint
                 os.environ["LOCAL_MODEL_API_KEY"] = self.api_key_var.get().strip()
+                custom_model = self.custom_model_var.get().strip()
+                if custom_model:
+                    os.environ["LOCAL_MODEL_PATH"] = custom_model
             api_key = self.api_key_var.get().strip()
             if api_key:
                 os.environ["OPENAI_API_KEY"] = api_key
@@ -451,23 +520,11 @@ class StrataGUI:
             self.log(f"Agent initialized: {provider}/{model_name}")
         return self.agent
 
-    def plan_task(self):
-        task = self.task_var.get().strip()
-        if not task:
-            return
-        self.log(f"> You: {task}")
-        try:
-            agent = self.get_agent()
-            plan = agent.receive_task(task)
-            self.log(f"Plan:\n{plan}")
-        except Exception as e:
-            messagebox.showerror("Error", str(e))
-            self.log(f"Error: {e}")
-
     def run_task(self):
         task = self.task_var.get().strip()
         if not task:
             return
+        self.task_var.set("")
         self.log(f"> Run: {task}")
         self.stop_event.clear()
         self.pause_event.set()
@@ -542,7 +599,7 @@ class StrataGUI:
                 if p.is_dir():
                     self.tree.insert(nid, 'end', text="...", values=())
         except PermissionError:
-            pass
+            logger.debug("Permission denied listing directory tree", exc_info=True)
 
     def on_file_select(self, event):
         try:
@@ -558,9 +615,9 @@ class StrataGUI:
                     self.preview_text.insert('1.0', text[:20000])
                     self.preview_text.config(state='disabled')
                 except Exception:
-                    pass
+                    logger.debug("File preview read failed", exc_info=True)
         except Exception:
-            pass
+            logger.debug("File preview failed", exc_info=True)
 
     def on_file_double_click(self, event):
         item = self.tree.selection()[0]
@@ -647,7 +704,7 @@ class StrataGUI:
                     if p.is_dir() or p.suffix == '.py':
                         self.tools_list.insert(tk.END, str(p))
         except Exception:
-            pass
+            logger.debug("Tools list refresh failed", exc_info=True)
 
     def install_tool(self, repo_url, win):
         if not repo_url.strip():
@@ -736,7 +793,7 @@ class CustomTool(BasePlugin):
             self.ram_bar['value'] = used_pct
             self.ram_label.config(text=f"{mem.used/(1024**3):.1f}/{mem.total/(1024**3):.1f} GB")
         except Exception:
-            pass
+            logger.debug("RAM usage update failed", exc_info=True)
         self.root.after(5000, self._update_ram_usage)
 
     def _start_gear_animation(self):
@@ -768,7 +825,7 @@ class CustomTool(BasePlugin):
         listbox = tk.Listbox(win, font=('Segoe UI', 10))
         listbox.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
         commands = [
-            "Run Task", "Plan Task", "Save Editor", "New Project", "Browse Workspace",
+            "Run Task", "Save Editor", "New Project", "Browse Workspace",
             "Reload Agent", "Tools Manager", "Settings", "Export Chat", "List Files"
         ]
         for c in commands:
@@ -777,7 +834,6 @@ class CustomTool(BasePlugin):
             sel = listbox.get(tk.ACTIVE)
             win.destroy()
             if sel == "Run Task": self.run_task()
-            elif sel == "Plan Task": self.plan_task()
             elif sel == "Save Editor": self.save_editor()
             elif sel == "New Project": self.new_project()
             elif sel == "Browse Workspace": self.browse_workspace()
@@ -804,7 +860,7 @@ class CustomTool(BasePlugin):
             for p in recent[:8]:
                 self.recent_menu.add_command(label=p, command=lambda p=p: self.open_recent_project(p))
         except Exception:
-            pass
+            logger.debug("Recent menu update failed", exc_info=True)
 
     def open_recent_project(self, path):
         self.workspace_var.set(path)
@@ -826,7 +882,7 @@ class CustomTool(BasePlugin):
             CONFIG_PATH.write_text(json.dumps(data, indent=2))
             self._update_recent_menu()
         except Exception:
-            pass
+            logger.debug("Recent project save failed", exc_info=True)
 
     def on_editor_change(self, event):
         # Debounced auto-save
@@ -840,7 +896,7 @@ class CustomTool(BasePlugin):
                 self.save_editor()
                 self.log("Auto-saved editor")
         except Exception:
-            pass
+            logger.debug("Auto-save failed", exc_info=True)
         self._autosave_after_id = None
 
     def do_search(self):
@@ -856,7 +912,7 @@ class CustomTool(BasePlugin):
                     if len(matches) >= 50:
                         break
         except Exception:
-            pass
+            logger.debug("Search failed", exc_info=True)
         self.log(f"Search '{query}' found {len(matches)} matches")
         # Show in chat
         for m in matches[:20]:
@@ -880,6 +936,11 @@ class CustomTool(BasePlugin):
             self.save_config()
             self.log("Config auto-saved on exit")
         finally:
+            try:
+                from strata_agent.local_server import stop_local_server
+                stop_local_server()
+            except Exception:
+                pass
             self.root.destroy()
 
     def load_config(self):
@@ -888,10 +949,19 @@ class CustomTool(BasePlugin):
                 data = json.loads(CONFIG_PATH.read_text())
                 self.workspace_var.set(data.get("workspace", str(Path.cwd())))
                 self.provider_var.set(data.get("provider", "openai"))
-                self.model_var.set(data.get("model", "gpt-4o-mini"))
+                model = data.get("model", "gpt-4o-mini")
+                # Sanitize model name: if it looks like a path, use basename
+                if "/" in model or "\\" in model:
+                    model = Path(model).name
+                self.model_var.set(model)
                 self.custom_model_var.set(data.get("custom_model", ""))
                 self.local_endpoint_var.set(data.get("local_endpoint", "http://localhost:8000"))
                 self.api_key_var.set(data.get("api_key", ""))
+                # LLM settings
+                ctx = data.get("llama_n_ctx", os.environ.get("LLAMA_N_CTX", "8192"))
+                gpu = data.get("llama_n_gpu_layers", os.environ.get("LLAMA_N_GPU_LAYERS", "-1"))
+                os.environ["LLAMA_N_CTX"] = str(ctx)
+                os.environ["LLAMA_N_GPU_LAYERS"] = str(gpu)
                 # Theme
                 theme = data.get("theme", "Dark Futuristic")
                 self.current_theme = theme
@@ -910,7 +980,7 @@ class CustomTool(BasePlugin):
                 self.log("Config loaded")
                 self.refresh_tree()
         except Exception:
-            pass
+            logger.debug("Config load failed", exc_info=True)
 
     def export_chat(self):
         try:
@@ -928,32 +998,49 @@ class CustomTool(BasePlugin):
     def _apply_theme(self, mode='dark'):
         # Futuristic professional themes
         if mode == 'dark':
-            bg_dark = '#0f1115'
-            bg_panel = '#151922'
-            bg_accent = '#1f2635'
-            fg_light = '#e6e9f2'
-            accent = '#4da3ff'
+            bg_dark = '#0e131b'
+            bg_panel = '#151b28'
+            bg_accent = '#1d2740'
+            fg_light = '#e9eef7'
+            accent = '#5aa9ff'
+            bg_input = '#0f141d'
         else:  # light
             bg_dark = '#f5f7fa'
             bg_panel = '#ffffff'
             bg_accent = '#e6ecf5'
             fg_light = '#1a1f29'
             accent = '#0a6ed1'
+            bg_input = '#ffffff'
         self.root.configure(bg=bg_dark)
+        self._bg_dark = bg_dark
+        self._bg_panel = bg_panel
+        self._fg_light = fg_light
+        self._accent = accent
         style = ttk.Style()
         try:
             style.theme_use('clam')
         except Exception:
-            pass
-        style.configure('.', background=bg_dark, foreground=fg_light, fieldbackground=bg_panel, bordercolor='#2a3344')
+            logger.debug("Theme use failed", exc_info=True)
+        style.configure('.', background=bg_dark, foreground=fg_light, fieldbackground=bg_panel, bordercolor='#2b3550')
         style.configure('TFrame', background=bg_dark)
         style.configure('TNotebook', background=bg_dark, tabmargins=[2,2,2,0])
         style.configure('TNotebook.Tab', background=bg_panel, foreground=fg_light, padding=[12,6])
         style.map('TNotebook.Tab', background=[('selected', bg_accent)], foreground=[('selected', accent)])
-        style.configure('TButton', background=bg_panel, foreground=fg_light, padding=6)
-        style.map('TButton', background=[('active', bg_accent)])
+        style.configure('TButton', background=bg_panel, foreground=fg_light, padding=[6, 10])
+        style.map('TButton', background=[('active', bg_accent)], foreground=[('active', fg_light)])
         style.configure('TProgressbar', background=accent, troughcolor=bg_panel)
-        self.root.option_add('*Font', 'Segoe UI 10')
+        style.configure('TEntry', background=bg_input, foreground=fg_light, fieldbackground=bg_input, bordercolor='#2b3550')
+        style.map('TEntry', background=[('!disabled', bg_input)])
+        style.configure('TCombobox', background=bg_input, foreground=fg_light, fieldbackground=bg_input, bordercolor='#2b3550')
+        style.map('TCombobox', background=[('!disabled', bg_input)])
+        style.configure('Treeview', background=bg_panel, fieldbackground=bg_panel, foreground=fg_light, bordercolor='#2b3550', rowheight=25)
+        style.map('Treeview', background=[('selected', bg_accent)], foreground=[('selected', accent)])
+        style.configure('Treeview.Heading', background=bg_panel, foreground=accent, font=('Segoe UI', 10, 'bold'))
+        style.configure('TListbox', background=bg_panel, foreground=fg_light, selectbackground=bg_accent)
+        style.configure('TCheckbutton', background=bg_dark, foreground=fg_light)
+        style.configure('TMenubutton', background=bg_panel, foreground=fg_light)
+        style.configure('TSpinbox', background=bg_input, foreground=fg_light, fieldbackground=bg_input)
+        self.root.option_add('*Font', 'TkDefaultFont')
 
     def _apply_custom_theme(self, path):
         try:
@@ -968,7 +1055,7 @@ class CustomTool(BasePlugin):
             try:
                 style.theme_use('clam')
             except Exception:
-                pass
+                logger.debug("Custom theme use failed", exc_info=True)
             style.configure('.', background=bg_dark, foreground=fg_light, fieldbackground=bg_panel)
             style.configure('TFrame', background=bg_dark)
             style.configure('TNotebook', background=bg_dark)
@@ -991,6 +1078,106 @@ class CustomTool(BasePlugin):
         fp = filedialog.askopenfilename(filetypes=[('Images','*.png *.jpg *.jpeg *.bmp *.gif'), ('All Files','*.*')])
         if fp:
             var.set(fp)
+
+    def start_local_server(self):
+        """Start the built-in OpenAI-compatible local backend server."""
+        try:
+            from strata_agent import local_server as local_server_module
+            from strata_agent.local_server import stop_local_server as module_stop
+            endpoint = (self.local_endpoint_var.get().strip() or "http://localhost:8000").rstrip("/")
+            host_port = endpoint.replace("http://", "").replace("https://", "")
+            host, _, port_str = host_port.partition(":")
+            port = int(port_str or "8000")
+            model_name = self.model_var.get().strip() or "strata-local"
+            def _run_agent_task(task: str) -> str:
+                agent = self.get_agent()
+                return agent.receive_task(task)
+
+            existing = local_server_module.get_local_server()
+            server = existing if existing is not None and existing.is_ready() else (module_stop() or local_server_module.start_local_server(host=host, port=port, model=model_name, agent_runner=_run_agent_task))
+            started = server.start()
+            if started:
+                self.log(f"Started built-in local backend server on http://{host}:{port}")
+                messagebox.showinfo("Built-in Local Backend", f"Built-in local backend started on http://{host}:{port}...")
+                self.root.after(800, self._poll_local_server_ready)
+                return
+            messagebox.showwarning("Server", f"Built-in local backend failed to start on http://{host}:{port}.")
+        except Exception as e:
+            messagebox.showwarning("Server", f"Built-in local backend failed: {e}")
+
+    def _poll_local_server_ready(self):
+        """Poll the built-in local backend until it answers; reschedule until ready."""
+        try:
+            endpoint = (self.local_endpoint_var.get().strip() or "http://localhost:8000").rstrip("/")
+            url = f"{endpoint}/v1/models"
+            import urllib.request, json
+            with urllib.request.urlopen(url, timeout=2) as resp:
+                data = json.load(resp)
+            models = [m.get("id") for m in data.get("data", []) if m.get("id")]
+            if models:
+                self.log(f"Built-in local backend ready on {url} with {len(models)} model(s)")
+                messagebox.showinfo("Built-in Local Backend", f"Local server ready on {url} with {len(models)} model(s).")
+                return
+        except Exception as e:
+            self.log(f"Built-in local server poll: {e}")
+        self.root.after(2000, self._poll_local_server_ready)
+
+    def refresh_local_models(self):
+        """Fetch models from local OpenAI-compatible server and auto-select first."""
+        endpoint = self.local_endpoint_var.get().strip() or "http://localhost:8000"
+        try:
+            import urllib.request, json
+            url = f"{endpoint.rstrip('/')}/v1/models"
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                data = json.load(resp)
+            models = [m.get("id") for m in data.get("data", []) if m.get("id")]
+            if models:
+                self._model_menu_values = models
+                self.provider_var.set("local")
+                # Auto-select first model if current not in list
+                if self.model_var.get() not in models:
+                    self.model_var.set(models[0])
+                self.log(f"Built-in local backend models refreshed: {', '.join(models)}")
+                messagebox.showinfo("Models Refreshed", f"Found {len(models)} model(s) on {endpoint}\n{', '.join(models)}")
+            else:
+                messagebox.showwarning("No models", "Built-in local backend returned no models")
+        except Exception as e:
+            messagebox.showwarning("Built-in Local Backend", f"Could not fetch models from {endpoint}\n{e}")
+            self.log(f"Refresh models failed: {e}")
+
+    def browse_model_folder(self):
+        from tkinter import filedialog
+        from pathlib import Path
+        import os
+        # Allow picking a model file or folder
+        fp = filedialog.askopenfilename(
+            title="Select Open Model File",
+            filetypes=[
+                ("Model files", "*.gguf *.bin *.safetensors *.pt *.pth"),
+                ("All files", "*.*")
+            ]
+        )
+        if fp:
+            p = Path(fp)
+            model_name = p.stem  # Use filename without extension as model identifier
+            self.provider_var.set("local")
+            self.model_var.set(model_name)
+            self.custom_model_var.set(str(p))
+            os.environ["LOCAL_MODEL_PATH"] = str(p)
+            self.log(f"Local model selected: {p} -> model name '{model_name}'")
+            messagebox.showinfo("Model Selected", f"Using local model:\n{p}\nModel name: {model_name}")
+        else:
+            # Fallback to folder picker
+            folder = filedialog.askdirectory(title="Select Open Model Folder")
+            if folder:
+                p = Path(folder)
+                model_name = p.name
+                self.provider_var.set("local")
+                self.model_var.set(model_name)
+                self.custom_model_var.set(str(p))
+                os.environ["LOCAL_MODEL_PATH"] = str(p)
+                self.log(f"Local model folder selected: {p} -> model name '{model_name}'")
+                messagebox.showinfo("Model Folder", f"Using local model folder:\n{p}\nModel name: {model_name}")
 
     def _apply_wallpaper(self, path):
         # Simple wallpaper: set header background image
@@ -1123,6 +1310,16 @@ class CustomTool(BasePlugin):
         chars_var = tk.StringVar(value=str(self.max_context_chars))
         tk.Entry(frm, textvariable=chars_var, width=20).grid(row=row, column=1, sticky='w')
         row += 1
+        tk.Label(frm, text="LLM Context Size:").grid(row=row, column=0, sticky='w', pady=5)
+        ctx_var = tk.StringVar(value=os.environ.get("LLAMA_N_CTX", "8192"))
+        ctx_entry = tk.Entry(frm, textvariable=ctx_var, width=12)
+        ctx_entry.grid(row=row, column=1, sticky='w')
+        tk.Button(frm, text="Auto from VRAM", command=lambda: self._auto_set_context(ctx_var)).grid(row=row, column=2, padx=5)
+        row += 1
+        tk.Label(frm, text="GPU Layers:").grid(row=row, column=0, sticky='w', pady=5)
+        gpu_var = tk.StringVar(value=os.environ.get("LLAMA_N_GPU_LAYERS", "-1"))
+        tk.Entry(frm, textvariable=gpu_var, width=12).grid(row=row, column=1, sticky='w')
+        row += 1
         tk.Label(frm, text="Theme:").grid(row=row, column=0, sticky='w', pady=5)
         theme_var = tk.StringVar(value=getattr(self, 'current_theme', 'Dark Futuristic'))
         ttk.OptionMenu(frm, theme_var, 'Dark Futuristic', 'Dark Futuristic', 'Light Professional', 'Custom').grid(row=row, column=1, sticky='w')
@@ -1141,6 +1338,11 @@ class CustomTool(BasePlugin):
             try:
                 self.max_context_items = max(1, int(items_var.get()))
                 self.max_context_chars = max(1, int(chars_var.get()))
+                # Save LLM context settings to env and config
+                ctx_val = ctx_var.get().strip()
+                gpu_val = gpu_var.get().strip()
+                os.environ["LLAMA_N_CTX"] = ctx_val
+                os.environ["LLAMA_N_GPU_LAYERS"] = gpu_val
                 theme = theme_var.get()
                 self.current_theme = theme
                 # Save theme choice to config
@@ -1149,10 +1351,12 @@ class CustomTool(BasePlugin):
                     if CONFIG_PATH.exists():
                         cfg = json.loads(CONFIG_PATH.read_text())
                 except Exception:
-                    pass
+                    logger.debug("Settings theme config read failed", exc_info=True)
                 cfg['theme'] = theme
                 cfg['custom_theme_path'] = custom_path_var.get()
                 cfg['wallpaper_path'] = wallpaper_var.get()
+                cfg['llama_n_ctx'] = ctx_val
+                cfg['llama_n_gpu_layers'] = gpu_val
                 CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
                 # Apply theme
                 if theme == 'Dark Futuristic':
@@ -1170,6 +1374,34 @@ class CustomTool(BasePlugin):
             except Exception as e:
                 messagebox.showerror("Error", str(e))
         tk.Button(frm, text="Save", command=save).grid(row=row+1, column=0, columnspan=3, pady=12)
+
+    def _auto_set_context(self, ctx_var):
+        """Auto estimate context size based on available VRAM/RAM."""
+        try:
+            # Try GPU VRAM via GPUtil
+            try:
+                import GPUtil
+                gpus = GPUtil.getGPUs()
+                if gpus:
+                    vram_mb = sum(g.memoryTotal for g in gpus)
+                    # Rough heuristic: 1 token ~ 2 bytes per layer, estimate
+                    # For simplicity, set context proportional to VRAM
+                    # 1GB VRAM ~ 2048 tokens for 7B model with 20 layers offloaded
+                    ctx = max(1024, min(32768, int(vram_mb * 2)))
+                    ctx_var.set(str(ctx))
+                    messagebox.showinfo("Auto Context", f"Detected {vram_mb} MB VRAM → suggested context {ctx}")
+                    return
+            except Exception:
+                logger.debug("GPU context auto-detect failed", exc_info=True)
+            # Fallback to system RAM
+            import psutil
+            ram_mb = psutil.virtual_memory().total // (1024*1024)
+            # Heuristic: use ~10% of RAM for context
+            ctx = max(1024, min(16384, int(ram_mb * 0.02)))
+            ctx_var.set(str(ctx))
+            messagebox.showinfo("Auto Context", f"Estimated context {ctx} from {ram_mb} MB RAM")
+        except Exception as e:
+            messagebox.showwarning("Auto Context", f"Could not auto-detect: {e}")
 
     def view_overflow(self):
         try:
@@ -1213,11 +1445,10 @@ class CustomTool(BasePlugin):
         ws_frame.pack(fill=tk.X, pady=2)
         tk.Entry(ws_frame, textvariable=ws_var, width=50).pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(ws_frame, text="Browse", command=lambda: self._onboarding_browse(ws_var)).pack(side=tk.LEFT, padx=5)
-        tk.Label(body, text="2. Pick a model - Simple mode uses built-in defaults", font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(15,2))
+        tk.Label(body, text="2. Pick a model", font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(15,2))
         model_var = tk.StringVar(value="gpt-4o-mini")
         models = ["gpt-4o-mini","gpt-4o","claude-3-haiku","local-llama3","local-mistral"]
         ttk.OptionMenu(body, model_var, "gpt-4o-mini", *models).pack(anchor='w')
-        tk.Label(body, text="3. Simple Mode enabled - hides advanced settings", font=('Segoe UI', 10), fg='#9aa4b2').pack(anchor='w', pady=(5,10))
         tk.Label(body, text="Tips:", font=('Segoe UI', 11, 'bold')).pack(anchor='w')
         tips = ["• Drag and drop files onto the window to open them", "• Type a task in Chat and press Enter", "• Use Tools menu for Settings if you need more options", "• New Project button creates folders for you"]
         for t in tips:
@@ -1228,10 +1459,9 @@ class CustomTool(BasePlugin):
             # Save config
             cfg = {
                 "workspace": ws_var.get(),
-                "provider": "openai",
+                "provider": "local",
                 "model": model_var.get(),
-                "theme": "Dark Futuristic",
-                "simple_mode": True
+                "theme": "Dark Futuristic"
             }
             CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
             self.workspace_var.set(ws_var.get())
@@ -1251,6 +1481,7 @@ class CustomTool(BasePlugin):
         messagebox.showinfo("About", "Strata Agent GUI\nVersion 1.2\nProduction-grade interface for Strata Agent with structural memory, layered memory, RAM-aware overflow, tool management, multi-chat, and offline model support.")
 
 if __name__ == "__main__":
-    root = TkinterDnD.Tk()
+    # Use standard Tk to avoid TkinterDnD menu issue on some Windows builds
+    root = tk.Tk()
     app = StrataGUI(root)
     root.mainloop()

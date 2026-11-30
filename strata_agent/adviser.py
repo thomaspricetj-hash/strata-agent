@@ -1,7 +1,7 @@
 """Session adviser that reads whole session history on each tool call/result."""
 
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Dict, Any
 import logging
 
 logger = logging.getLogger("strata_agent.adviser")
@@ -119,7 +119,7 @@ class SessionAdviser:
                     doc_id = hashlib.sha256(advice.encode()).hexdigest()[:8]
                     self.index.index_document(doc_id, advice, {"type": "adviser", "task": current_task})
                 except Exception:
-                    pass
+                    logger.debug("Adviser index update failed", exc_info=True)
                 return advice
             except Exception as e:
                 logger.debug(f"LLM adviser failed: {e}")
@@ -143,7 +143,7 @@ class SessionAdviser:
             doc_id = hashlib.sha256(advice.encode()).hexdigest()[:8]
             self.index.index_document(doc_id, advice, {"type": "adviser", "task": current_task})
         except Exception:
-            pass
+            logger.debug("Adviser index update failed", exc_info=True)
         return advice
 
     def advise_with_context(self, context: Dict[str, Any]) -> str:
