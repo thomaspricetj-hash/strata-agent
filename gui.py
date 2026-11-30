@@ -275,6 +275,12 @@ class StrataGUI:
         self.current_file = None
         self.refresh_tree()
         self.load_config()
+        # Auto-start built-in local backend when configured for local provider
+        try:
+            if (self.provider_var.get() or "").strip().lower() == "local":
+                self.root.after(1500, self.start_local_server)
+        except Exception:
+            pass
         # First-run onboarding for non-technical users
         if not CONFIG_PATH.exists() or self.workspace_var.get() == str(Path.cwd()):
             self.root.after(500, self.show_onboarding)
@@ -777,7 +783,10 @@ class CustomTool(BasePlugin):
             "model": self.model_var.get(),
             "custom_model": self.custom_model_var.get(),
             "local_endpoint": self.local_endpoint_var.get(),
-            "api_key": self.api_key_var.get()
+            "api_key": self.api_key_var.get(),
+            "llama_n_ctx": os.environ.get("LLAMA_N_CTX", "8192"),
+            "llama_n_gpu_layers": os.environ.get("LLAMA_N_GPU_LAYERS", "-1"),
+            "theme": getattr(self, "current_theme", "Dark Futuristic")
         }
         try:
             CONFIG_PATH.write_text(json.dumps(data, indent=2))
@@ -1088,6 +1097,21 @@ class CustomTool(BasePlugin):
             host_port = endpoint.replace("http://", "").replace("https://", "")
             host, _, port_str = host_port.partition(":")
             port = int(port_str or "8000")
+            host = host or "127.0.0.1"
+            import socket as _socket
+            def _port_available(h: str, p: int) -> bool:
+                with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
+                    try:
+                        s.bind((h, p))
+                        return True
+                    except OSError:
+                        return False
+            if not _port_available(host, port):
+                with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
+                    s.bind((host, 0))
+                    port = int(s.getsockname()[1])
+                self.local_endpoint_var.set(f"http://{host}:{port}")
+                endpoint = f"http://{host}:{port}"
             model_name = self.model_var.get().strip() or "strata-local"
             def _run_agent_task(task: str) -> str:
                 agent = self.get_agent()
@@ -1461,6 +1485,9 @@ class CustomTool(BasePlugin):
                 "workspace": ws_var.get(),
                 "provider": "local",
                 "model": model_var.get(),
+                "custom_model": self.custom_model_var.get(),
+                "local_endpoint": self.local_endpoint_var.get(),
+                "api_key": self.api_key_var.get(),
                 "theme": "Dark Futuristic"
             }
             CONFIG_PATH.write_text(json.dumps(cfg, indent=2))

@@ -85,11 +85,13 @@ class LLMClient:
             n_ctx = self.n_ctx
             n_gpu_layers = self.n_gpu_layers
             if not hasattr(self, "_llama"):
-                self._llma = Llama(model=model_path, n_ctx=n_ctx, n_gpu_layers=n_gpu_layers)
+                self._llama = Llama(model=model_path, n_ctx=n_ctx, n_gpu_layers=n_gpu_layers)
             full_prompt = f"{system}\n\n{prompt}" if system else prompt
-            out = self._llma(full_prompt, max_tokens=self.max_tokens, temperature=self.temperature, stop=["\n\n"])
+            out = self._llama(full_prompt, max_tokens=self.max_tokens, temperature=self.temperature, stop=["\n\n"])
             return out.get("choices", [{}])[0].get("text", "")
         except Exception as llama_e:
+            import logging as _llm_logging
+            _llm_logging.getLogger("strata_agent.llm_client").error(f"Local LLM load/completion failed for {model_path}: {llama_e}")
             return f"[LLM:local error] Server unreachable and llama_cpp failed: {llama_e}"
 
     def complete(self, prompt: str, system: str = "") -> str:
@@ -104,9 +106,29 @@ class LLMClient:
             return data.get("choices", [{}])[0].get("message", {}).get("content", "") or ""
         except Exception as e:
             raise RuntimeError(f"LLM request failed for provider={self.provider} model={self.model} endpoint={self._endpoint()}: {e}") from e
+    def get_available_tools(self) -> str:
+        """Return a catalog of available tools/skills for LLM context."""
+        try:
+            from .plugins.skills_plugin import SkillsPlugin
+            skills = SkillsPlugin()
+            registry = getattr(skills, "skill_index", None)
+            entries = getattr(registry, "skill_registry", None) or {}
+            lines = []
+            for sid, meta in sorted(entries.items()):
+                name = meta.get("name") or sid
+                desc = meta.get("description") or ""
+                kws = ", ".join(meta.get("keywords") or []) or "general"
+                lines.append("- " + str(sid) + ": " + str(name) + " - " + str(desc) + " (keywords: " + str(kws) + ")")
+            return (chr(10)).join(lines)
+        except Exception:
+            return ""
+
     def plan_task(self, task: str, repo_context: Dict, context: str = "") -> list:
         """Generate plan using LLM."""
-        prompt = f"Task: {task}\nRepo context: {json.dumps(repo_context)}\nExtended context:\n{context}"
+        prompt = "Task: " + str(task) + chr(10) + "Repo context: " + str(json.dumps(repo_context)) + chr(10) + "Extended context:" + chr(10) + str(context)
+        tools_catalog = self.get_available_tools()
+        if tools_catalog:
+            prompt = prompt + chr(10) + "Available tools/skills:" + chr(10) + tools_catalog
         response = self.complete(prompt, system="You are a senior engineer. Create a concise plan.")
         steps = self._parse_steps(response)
         if not steps:

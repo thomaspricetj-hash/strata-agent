@@ -1,8 +1,11 @@
 {
   "workspace": "D:\\work_area",
   "provider": "local",
-  "model": "Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf",
-  "custom_model": "C:/Users/thoma/.lmstudio/models/lmstudio-community/Muse-Glimmer-30B-GGUF/Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf",
+  "model": "flint-Q4_K_M",
+  "custom_model": "C:\\Users\\thoma\\.lmstudio\\models\\lmstudio-community\\flint-GGUF\\flint-Q4_K_M.gguf",
   "local_endpoint": "http://localhost:8000",
-  "api_key": ""
+  "api_key": "",
+  "llama_n_ctx": "8192",
+  "llama_n_gpu_layers": "-1",
+  "theme": "Light Professional"
 }

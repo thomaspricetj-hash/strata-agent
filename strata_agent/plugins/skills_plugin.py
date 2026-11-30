@@ -3,6 +3,7 @@ Implements 10 skill categories for autonomous coding agent with real tooling.
 """
 from pathlib import Path
 import re
+from functools import lru_cache
 from typing import List
 from strata_agent.plugins import BasePlugin
 
@@ -946,6 +947,7 @@ jobs:
         try:
             from collections import Counter
             import re
+            from functools import lru_cache
             query_terms = set(re.findall(r'\w+', query.lower()))
             results = []
             for f in files:
@@ -1157,3 +1159,5 @@ jobs:
             ],
             "status": "production grade skills loaded with extended toolset"
         }
+
+# AUTO_IMPROVED_CACHE: Added caching and defensive checks

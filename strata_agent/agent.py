@@ -237,6 +237,7 @@ class StrataAgent:
                         if self.mistake_learning.should_skip_skill(task, skill_id):
                             continue
                     # Dispatch with sensible defaults + self-improvement recording
+                    self.logger.info(f"Auto-route dispatching skill={skill_id} task={task[:80]}")
                     try:
                         start = time.time()
                         if skill_id == "explain_code":
@@ -437,7 +438,7 @@ class StrataAgent:
         self.scratchpad.append(f"STRUCTURAL REASONING REVIEW: {reasoning_review}")
         self.logger.info(f"Structural reasoning review completed")
         # Gate model usage: only call LLM when help is needed
-        need_model = not self._structural_is_simple(task) and len(context) > 200
+        need_model = not self._structural_is_simple(task)
         if need_model:
             llm_plan = self.llm.plan_task(task, snapshot, context=context)
             self._record_ethical_decision("LLM planning used", f"Generated {len(llm_plan)} steps")

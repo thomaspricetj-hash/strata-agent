@@ -161,7 +161,8 @@ class _LocalOpenAIHandler(BaseHTTPRequestHandler):
                 if not task:
                     self._json(400, {"object": "error", "message": "task required"})
                     return
-                result = _CURRENT_SERVER.agent_runner(task) if _CURRENT_SERVER.agent_runner else _default_completion({"messages": [{"role": "user", "content": task}]})["content"]
+                _fallback_completion = _default_completion({"messages": [{"role": "user", "content": task}]})
+                result = _CURRENT_SERVER.agent_runner(task) if _CURRENT_SERVER.agent_runner else ((_fallback_completion.get("choices") or [{}])[0].get("message") or {}).get("content") or "Local backend response generated."
                 self._json(200, {"task": task, "result": str(result)})
                 return
             except Exception as e:
@@ -176,6 +177,13 @@ class _LocalOpenAIHandler(BaseHTTPRequestHandler):
             payload = json.loads(raw or b"{}")
             messages = payload.get("messages") or [{"role": "user", "content": "Hello"}]
             completion = (_CURRENT_SERVER.completion_fn or _default_completion)(payload)
+            completion_content = ""
+            if isinstance(completion, dict) and completion.get("choices"):
+                completion_content = ((completion.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            elif isinstance(completion, dict):
+                completion_content = completion.get("content") or ""
+            elif completion:
+                completion_content = str(completion)
             self._json(
                 200,
                 {
@@ -186,7 +194,7 @@ class _LocalOpenAIHandler(BaseHTTPRequestHandler):
                     "choices": [
                         {
                             "index": 0,
-                            "message": {"role": "assistant", "content": completion.get("content") or "ok"},
+                            "message": {"role": "assistant", "content": completion_content or "ok"},
                             "finish_reason": "stop",
                         }
                     ],
